@@ -12,6 +12,11 @@ const FILTERS = [
   { value: 'none', label: 'Not sent' },
   { value: 'all', label: 'All' },
 ];
+const SUMMARY = [
+  { key: 'pending', label: 'Pending', tone: 'statBlue' },
+  { key: 'approved', label: 'Approved', tone: 'statGreen' },
+  { key: 'rejected', label: 'Rejected', tone: 'statRed' },
+];
 const EMPTY = {
   pending: 'No owners are waiting for review. New submissions appear here.',
   rejected: 'No rejected owners.',
@@ -79,6 +84,16 @@ export default function CredentialReview({ onApiError, onPendingCount }) {
           options={FILTERS.map((f) => ({ ...f, count: data?.counts?.[f.value] }))}
         />
       </div>
+
+      {/* Totals, styled like the stat card on an owner's profile. */}
+      <section className={styles.stats} aria-label="Owner totals">
+        {SUMMARY.map(({ key, label, tone }) => (
+          <div key={key} className={styles.stat}>
+            <span className={`${styles.statValue} ${styles[tone]}`}>{data?.counts?.[key] ?? '–'}</span>
+            <span className={styles.statLabel}>{label}</span>
+          </div>
+        ))}
+      </section>
 
       <p className={styles.toast} role="status">{message}</p>
 
@@ -226,6 +241,7 @@ function CredentialPhoto({ owner, doc, info, onView, onApiError }) {
         <button type="button" className={styles.photoButton} onClick={() => onView({ src, label: doc.label, owner: owner.fullName })}
           aria-label={`View ${owner.fullName}'s ${doc.label} full size`}>
           <img src={src} alt={`${owner.fullName}'s ${doc.label}`} />
+          <span className={styles.zoomHint} aria-hidden="true">Click to zoom</span>
         </button>
       ) : (
         <div className={styles.photoEmpty}>{failed ? 'No photo file (sample account)' : 'Loading photo…'}</div>
@@ -240,6 +256,7 @@ function CredentialPhoto({ owner, doc, info, onView, onApiError }) {
 
 function PhotoViewer({ src, label, owner, onClose }) {
   const closeRef = useRef(null);
+  const [zoomed, setZoomed] = useState(false); // fit to the window, or the photo's real size with scrolling
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -254,11 +271,20 @@ function PhotoViewer({ src, label, owner, onClose }) {
       <div className={styles.viewer} role="dialog" aria-modal="true" aria-label={`${owner}: ${label}`} onClick={(e) => e.stopPropagation()}>
         <div className={styles.viewerHead}>
           <strong>{owner} · {label}</strong>
-          <button ref={closeRef} type="button" className={`${styles.btn} ${styles.btnOutline}`} onClick={onClose}>
-            <CloseIcon size={16} /> Close
-          </button>
+          <div className={styles.actions}>
+            <button type="button" className={`${styles.btn} ${styles.btnSoft} ${styles.btnSmall}`} aria-pressed={zoomed}
+              onClick={() => setZoomed((z) => !z)}>
+              {zoomed ? 'Fit to screen' : 'Zoom in'}
+            </button>
+            <button ref={closeRef} type="button" className={`${styles.btn} ${styles.btnOutline} ${styles.btnSmall}`} onClick={onClose}>
+              <CloseIcon size={16} /> Close
+            </button>
+          </div>
         </div>
-        <img src={src} alt={`${owner}'s ${label}, full size`} />
+        <div className={`${styles.viewerStage} ${zoomed ? styles.viewerZoomed : ''}`}>
+          {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+          <img src={src} alt={`${owner}'s ${label}, full size`} onClick={() => setZoomed((z) => !z)} />
+        </div>
       </div>
     </div>
   );

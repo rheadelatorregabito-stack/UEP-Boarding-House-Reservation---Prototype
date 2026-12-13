@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import * as adminApi from '../../api/admin';
 import LoadingScreen from '../shared/LoadingScreen';
-import { BackIcon, HomeIcon, LockIcon, MailIcon, ShieldIcon, StarIcon, UserIcon } from '../BoarderHome/icons';
+import { BackIcon, HomeIcon, LockIcon, MailIcon, ShieldIcon, StarIcon } from '../BoarderHome/icons';
 import CredentialReview from './CredentialReview';
 import ListingsModeration from './ListingsModeration';
 import SystemStats from './SystemStats';
+import bar from '../BoarderTopBar/BoarderTopBar.module.css';
 import styles from './Admin.module.css';
 
 /* The admin area at /admin, separate from the student and owner screens (no app navigation bar).
@@ -56,29 +57,36 @@ export default function AdminApp() {
 
   return (
     <div className={styles.screen}>
-      <header className={styles.topBar}>
-        <div className={styles.brand}>
-          <span className={styles.brandMark} aria-hidden="true"><ShieldIcon /></span>
-          <span className={styles.brandText}>Boardease <span className={styles.brandTag}>Admin</span></span>
-        </div>
-        <div className={styles.account}>
-          <span className={styles.accountAvatar} aria-hidden="true"><UserIcon /></span>
-          <span className={styles.accountText}>
-            <span className={styles.accountName}>{admin.fullName}</span>
-            <span className={styles.accountEmail}>{admin.email}</span>
+      {/* The student and owner top bar (same stylesheet), with the admin sections as its tabs. */}
+      <header className={bar.topBar}>
+        <div className={bar.brand}>
+          <span className={bar.brandMark} aria-hidden="true"><HomeIcon size={24} /></span>
+          <span className={bar.brandText}>
+            <span className={bar.brandName}>UEP Boarding House</span>
+            <span className={bar.brandTagline}>Reservation<span className={styles.taglineRole}> · Admin</span></span>
           </span>
-          <button type="button" className={`${styles.btn} ${styles.btnOutline}`} onClick={logout}>Sign out</button>
+          <span className={`${styles.roleBadge} ${styles.barBadge}`}><ShieldIcon size={13} /> Admin</span>
+        </div>
+
+        <nav className={`${bar.nav} ${styles.nav}`} aria-label="Admin sections">
+          {tabs.map(({ to, label, icon: Icon, badge }) => (
+            <NavLink key={to} to={to}
+              className={({ isActive }) => `${bar.navLink} ${styles.navLink} ${isActive ? bar.navLinkActive : ''}`}>
+              <Icon size={20} /> {label}
+              {badge > 0 && <span className={bar.badge} aria-label={`${badge} waiting`}>{badge > 9 ? '9+' : badge}</span>}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className={bar.account}>
+          <button type="button" className={bar.logout} onClick={logout}>LOG OUT</button>
+          <span className={`${bar.avatar} ${styles.barAvatar}`} aria-hidden="true">{admin.fullName.charAt(0).toUpperCase()}</span>
+          <span className={bar.accountText}>
+            <span className={bar.accountName}>{admin.fullName}</span>
+            <span className={bar.accountRole}>{admin.email}</span>
+          </span>
         </div>
       </header>
-
-      <nav className={styles.tabs} aria-label="Admin sections">
-        {tabs.map(({ to, label, icon: Icon, badge }) => (
-          <NavLink key={to} to={to} className={({ isActive }) => `${styles.tab} ${isActive ? styles.tabActive : ''}`}>
-            <Icon size={18} /> {label}
-            {badge > 0 && <span className={styles.tabBadge} aria-label={`${badge} waiting`}>{badge}</span>}
-          </NavLink>
-        ))}
-      </nav>
 
       <main className={styles.content}>
         <Routes>
@@ -120,7 +128,14 @@ function AdminLogin({ notice, onSignedIn }) {
   return (
     <main className={`${styles.screen} ${styles.loginScreen}`}>
       <form className={styles.loginCard} onSubmit={submit} noValidate>
-        <span className={styles.loginMark} aria-hidden="true"><ShieldIcon size={28} /></span>
+        <div className={styles.loginBrand}>
+          <span className={styles.loginMark} aria-hidden="true"><HomeIcon size={26} /></span>
+          <span className={styles.loginBrandText}>
+            <span className={styles.loginBrandName}>UEP Boarding House</span>
+            <span className={styles.loginBrandTag}>Reservation</span>
+          </span>
+          <span className={styles.roleBadge}><ShieldIcon size={13} /> Admin</span>
+        </div>
         <div>
           <h1 className={styles.loginTitle}>Admin sign in</h1>
           <p className={styles.loginText}>For Boardease staff only. Review owner credentials, moderate listings and see system stats.</p>

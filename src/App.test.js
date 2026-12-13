@@ -710,7 +710,7 @@ test('the admin session survives a refresh and ends on sign out or when it expir
   expect(await screen.findByRole('article', { name: 'Owners' })).toHaveTextContent('4');
   expect(screen.getByRole('article', { name: 'Reservations' })).toHaveTextContent(/Not tracked yet/);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'LOG OUT' }));
   expect(await screen.findByRole('heading', { name: 'Admin sign in' })).toBeInTheDocument();
   expect(localStorage.getItem('boardease:admin')).toBeNull();
 
