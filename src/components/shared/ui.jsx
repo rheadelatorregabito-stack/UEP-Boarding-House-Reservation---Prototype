@@ -56,6 +56,7 @@ export function Screen({ session, nav, active, white = false, children, mainClas
         role={session?.role}
         email={session?.email}
         name={session?.name}
+        photo={session?.photo}
         active={active}
         {...nav}
       />

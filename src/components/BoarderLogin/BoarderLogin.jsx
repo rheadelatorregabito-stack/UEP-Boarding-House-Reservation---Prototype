@@ -94,7 +94,7 @@ function Field({ id, label, icon, error, trailing, ...inputProps }) {
   );
 }
 
-export default function BoarderLogin({ onLogin, onBack, onResetPassword, onCreateAccount, initialEmail = '', notice = '' }) {
+export default function BoarderLogin({ onLogin, onBack, onRequestResetCode, onVerifyResetCode, onResetPassword, onCreateAccount, initialEmail = '', notice = '' }) {
   const id = useId();
   const headingRef = useRef(null);
   const isFirstRender = useRef(true);
@@ -266,6 +266,8 @@ export default function BoarderLogin({ onLogin, onBack, onResetPassword, onCreat
             accountLabel="BOARDER ACCOUNT"
             emailPlaceholder="student@email.com"
             initialEmail={email}
+            onRequestCode={onRequestResetCode}
+            onVerifyCode={onVerifyResetCode}
             onResetPassword={onResetPassword}
             onCancel={() => setView('login')}
             onDone={finishRecovery}

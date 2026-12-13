@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import styles from './OwnerRegister.module.css';
+import { passwordError } from '../../utils/password';
 
 const Icon = ({ size = 20, children }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -99,12 +100,7 @@ const VALIDATORS = {
     if (!PH_MOBILE_PATTERN.test(normalizePhone(v))) return 'Use a PH mobile number, like 0917 123 4567.';
     return '';
   },
-  password: (v) => {
-    if (!v) return 'Create a password.';
-    if (v.length < 8) return 'Use at least 8 characters.';
-    if (!/[A-Za-z]/.test(v) || !/\d/.test(v)) return 'Include at least one letter and one number.';
-    return '';
-  },
+  password: (v) => passwordError(v), // same rule as the server (src/utils/password.js)
   confirmPassword: (v, form) => {
     if (!v) return 'Re-enter your password.';
     if (v !== form.password) return 'Passwords don’t match.';

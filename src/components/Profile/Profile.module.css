@@ -183,6 +183,39 @@
   background: var(--white);
 }
 
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.requestList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.requestRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid #ffc72c;
+  border-radius: 16px;
+  background: #fff9e6;
+}
+
+.requestsSection {
+  scroll-margin-top: 96px;
+}
+
 .addButton {
   align-self: flex-start;
 }
@@ -332,3 +365,13 @@
   .listingRow { flex-wrap: wrap; }
   .listingPhoto { width: 100%; height: auto; aspect-ratio: 130 / 96; }
 }
+
+/* A saved social link: opens the profile in a new tab. */
+.socialLink {
+  color: #1d4ed8;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+}
+
+.socialLink:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; border-radius: 4px; }

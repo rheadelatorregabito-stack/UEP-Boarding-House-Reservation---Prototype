@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import styles from './PostDetails.module.css';
 import BoarderTopBar from '../BoarderTopBar/BoarderTopBar';
+import SocialLinks from '../shared/SocialLinks';
 import { BackIcon, CheckIcon, KeyIcon, LockIcon, MessageIcon, StarIcon } from '../BoarderHome/icons';
-import { GENDER_LABELS, LISTINGS, formatPrice } from '../BoarderHome/listings';
+import { GENDER_LABELS, PALETTE_LIST, formatPrice } from '../BoarderHome/listings';
 
 const ROOM_DETAIL = { shared: 'Shared room (not studio)', studio: 'Studio' };
 
@@ -17,11 +18,11 @@ const slotsChip = ({ slotsLeft, totalSlots }) => {
   return { label, tone: '' };
 };
 
-/* Without real photos, the gallery shows the listing's illustration first, then the other
-   listings' palettes as placeholders. */
+/* The owner's photos (from GET /api/listings/:id, cover first). Without any, the gallery shows the
+   listing's house illustration first, then a few other colours as placeholders. */
 const galleryFor = (listing) => {
   if (listing.photos?.length) return listing.photos.map((src) => ({ src }));
-  const others = LISTINGS.filter((l) => l.id !== listing.id).slice(0, 4).map((l) => l.palette);
+  const others = PALETTE_LIST.filter((palette) => palette !== listing.palette).slice(0, 4);
   return [listing.palette, ...others].map((palette) => ({ palette }));
 };
 
@@ -50,11 +51,72 @@ function Photo({ photo, alt, className }) {
     : <HouseScene palette={photo.palette} className={className} />;
 }
 
+const today = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+/* The Reserve button; pressing it opens the reservation form (move-in date and an optional note). */
+function ReserveForm({ reservation, isFull, onReserve }) {
+  const [open, setOpen] = useState(false);
+  const [moveInDate, setMoveInDate] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (reservation || isFull || !open) {
+    const label = reservation
+      ? (reservation.status === 'approved' ? 'Reservation approved' : 'Reservation requested')
+      : isFull ? 'Fully booked' : 'Reserve';
+    return (
+      <button type="button" className={styles.reserveButton} onClick={() => setOpen(true)} disabled={isFull || !!reservation}>
+        {reservation ? <CheckIcon /> : <KeyIcon />}
+        {label}
+      </button>
+    );
+  }
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!moveInDate) {
+      setError('Choose your move-in date.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await onReserve({ moveInDate, note: note.trim() });
+    } catch (failure) {
+      setError(failure.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className={styles.reserveForm} onSubmit={submit} aria-label="Reservation request" noValidate>
+      <label className={styles.reserveField}>
+        Move-in date
+        <input type="date" min={today()} value={moveInDate} onChange={(e) => setMoveInDate(e.target.value)} required />
+      </label>
+      <label className={styles.reserveField}>
+        Note to the owner (optional)
+        <textarea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {error && <p className={styles.reserveError} role="alert">{error}</p>}
+      <button type="submit" className={styles.reserveButton} disabled={busy}>
+        <KeyIcon /> {busy ? 'Sending…' : 'Send reservation request'}
+      </button>
+      <button type="button" className={styles.reserveCancel} onClick={() => setOpen(false)}>Not now</button>
+    </form>
+  );
+}
+
 export default function PostDetails({
   listing,
   session,
   reviewStats,
-  reserved = false,
+  // The student's pending or approved reservation here, if any.
+  reservation,
   onBack,
   onMessageOwner,
   onReserve,
@@ -64,7 +126,7 @@ export default function PostDetails({
   onLogout,
   onPost,
 }) {
-  const { role = 'boarder', email, name } = session ?? {};
+  const { role = 'boarder', email, name, photo } = session ?? {};
   const isOwner = role === 'owner';
   const titleId = useId();
   const gallery = useMemo(() => galleryFor(listing), [listing]);
@@ -91,7 +153,7 @@ export default function PostDetails({
   };
 
   const {
-    name: title, price, zone, area, gender, roomType, distance, owner, ownerSince,
+    name: title, price, zone, area, gender, roomType, distance, owner, ownerSince, ownerAvatar, ownerLinks,
     rating, reviewCount, description, amenities = [], slotsLeft,
   } = listing;
   const slots = slotsChip(listing);
@@ -105,6 +167,7 @@ export default function PostDetails({
         role={role}
         email={email}
         name={name}
+        photo={photo}
         active="home"
         onHome={onBack}
         onOpenMessages={onOpenMessages}
@@ -176,12 +239,17 @@ export default function PostDetails({
             </section>
 
             <section className={`${styles.card} ${styles.host}`} aria-label="Owner">
-              <span className={styles.hostAvatar} aria-hidden="true">{ownerInitial(owner)}</span>
+              {ownerAvatar
+                ? <img className={`${styles.hostAvatar} ${styles.hostPhoto}`} src={ownerAvatar} alt="" />
+                : <span className={styles.hostAvatar} aria-hidden="true">{ownerInitial(owner)}</span>}
               <div className={styles.hostText}>
                 <p className={styles.hostName}>{owner}</p>
                 <p className={styles.hostMeta}>
                   Property owner{ownerSince ? ` · Joined ${ownerSince}` : ''}
                 </p>
+                <div className={styles.hostLinks}>
+                  <SocialLinks links={ownerLinks} name={owner} compact />
+                </div>
               </div>
               {!isOwner && (
                 <button
@@ -242,15 +310,11 @@ export default function PostDetails({
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className={styles.reserveButton}
-                    onClick={() => onReserve?.(listing)}
-                    disabled={isFull || reserved}
-                  >
-                    {reserved ? <CheckIcon /> : <KeyIcon />}
-                    {reserved ? 'Reservation requested' : isFull ? 'Fully booked' : 'Reserve'}
-                  </button>
+                  <ReserveForm
+                    reservation={reservation}
+                    isFull={isFull}
+                    onReserve={(details) => onReserve?.(listing, details)}
+                  />
 
                   <button
                     type="button"

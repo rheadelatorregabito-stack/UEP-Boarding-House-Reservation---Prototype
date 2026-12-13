@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import styles from './PostEditor.module.css';
 import { Screen, cx, ui } from '../shared/ui';
 import ListingPhoto from '../shared/ListingPhoto';
@@ -7,10 +7,16 @@ import {
 } from '../BoarderHome/icons';
 import { GENDER_LABELS, ROOM_LABELS } from '../BoarderHome/listings';
 
-const BASE_AMENITIES = ['Free WiFi', 'Own CR', 'Cooking area', 'Aircon', 'Laundry', 'Parking'];
-const MAX_PHOTOS = 10;
+// Shown until the amenity list arrives from GET /api/amenities (all of these exist there).
+const BASE_AMENITIES = ['Free WiFi', 'Own CR', 'Cooking area', 'Aircon', 'Laundry area', 'Parking'];
+const MAX_PHOTOS = 10; // the server's limit per listing
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // the server's limit per photo
+const PHOTO_TYPES = /^image\/(jpeg|png|webp)$/;
 const DEFAULT_TOTAL_SLOTS = 12;
 const DEFAULT_PALETTE = { sky: '#cfe3ff', body: '#ffffff', roof: '#e5383b' };
+
+let photoKey = 0;
+const nextPhotoKey = () => { photoKey += 1; return `photo-${photoKey}`; };
 
 const GENDER_OPTIONS = [
   { value: 'boys', label: 'Boys only' },
@@ -36,8 +42,15 @@ const formFrom = (listing) => ({
   zone: listing?.zone ?? 1,
   description: listing?.description ?? '',
   amenities: listing?.amenities ?? [],
-  photos: listing?.photos ?? [],
+  // Saved photos ({ id, url }) from the listing's details; new ones get { file, url } when picked.
+  photos: (listing?.photoItems ?? []).map((p) => ({ ...p, key: nextPhotoKey() })),
 });
+
+// Image description for the editor's photo list; the first picture is the cover.
+const uploadLabel = (i, count) => (i === 0 ? `Cover, upload 1 of ${count}` : `Upload ${i + 1} of ${count}`);
+
+// Server messages name the field they are about; these are the editor's own field names.
+const FORM_FIELDS = ['name', 'address', 'price', 'description'];
 
 const validate = (f) => {
   const price = Number(f.price.replace(/[^\d]/g, ''));
@@ -72,15 +85,26 @@ function Segmented({ label, options, value, onChange }) {
   );
 }
 
-export default function PostEditor({ session, nav, listing, ownerName, onDiscard, onSave }) {
+/* Post or edit a boarding house. onSave({ id, fields, photos, removedPhotoIds, onCreated }) saves it
+   through the API (App.js → src/api/saveListing.js) and may reject with an error the form shows. */
+export default function PostEditor({ session, nav, listing, amenityOptions: serverAmenities = [], onDiscard, onSave }) {
   const id = useId();
   const fileRef = useRef(null);
   const [form, setForm] = useState(() => formFrom(listing));
   const [errors, setErrors] = useState({});
   const [photoError, setPhotoError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [removedPhotoIds, setRemovedPhotoIds] = useState([]);
+  // Set once a new listing exists on the server, so saving again updates it instead of posting it twice.
+  const [createdId, setCreatedId] = useState(null);
   const isEditing = Boolean(listing);
 
-  const amenityOptions = [...new Set([...BASE_AMENITIES, ...form.amenities])];
+  // Previews of picked files use object URLs; free them when the editor closes.
+  const objectUrls = useRef([]);
+  useEffect(() => () => objectUrls.current.forEach((url) => URL.revokeObjectURL?.(url)), []);
+
+  const amenityOptions = [...new Set([...(serverAmenities.length ? serverAmenities : BASE_AMENITIES), ...form.amenities])];
 
   const update = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const setText = (key) => (e) => {
@@ -88,21 +112,33 @@ export default function PostEditor({ session, nav, listing, ownerName, onDiscard
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: '' }));
   };
 
+  // Picked files are only previewed here; they are uploaded when the post is saved.
   const addPhotos = (e) => {
     const files = [...(e.target.files ?? [])];
     e.target.value = '';
     const room = MAX_PHOTOS - form.photos.length;
-    const valid = files.filter((f) => /^image\/(jpeg|png)$/.test(f.type));
+    const typed = files.filter((f) => PHOTO_TYPES.test(f.type));
+    const valid = typed.filter((f) => f.size <= MAX_PHOTO_BYTES);
     setPhotoError(
-      valid.length < files.length ? 'Only JPG and PNG images can be added.'
-        : files.length > room ? `You can upload up to ${MAX_PHOTOS} photos.` : '',
+      typed.length < files.length ? 'Only JPG, PNG and WebP pictures can be added.'
+        : valid.length < typed.length ? `Each photo must be smaller than ${MAX_PHOTO_BYTES / 1024 / 1024} MB.`
+          : valid.length > room ? `You can upload up to ${MAX_PHOTOS} photos.` : '',
     );
-    valid.slice(0, room).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => setForm((prev) => ({ ...prev, photos: [...prev.photos, reader.result].slice(0, MAX_PHOTOS) }));
-      reader.readAsDataURL(file);
+    const added = valid.slice(0, Math.max(room, 0)).map((file) => {
+      const url = URL.createObjectURL?.(file) ?? '';
+      if (url) objectUrls.current.push(url);
+      return { key: nextPhotoKey(), file, url };
     });
+    if (added.length) setForm((prev) => ({ ...prev, photos: [...prev.photos, ...added].slice(0, MAX_PHOTOS) }));
   };
+
+  const removePhoto = (photo) => {
+    if (photo.id) setRemovedPhotoIds((prev) => [...prev, photo.id]);
+    update({ photos: form.photos.filter((p) => p.key !== photo.key) });
+  };
+
+  // The first photo is the cover shown on the Home feed.
+  const makeCover = (photo) => update({ photos: [photo, ...form.photos.filter((p) => p.key !== photo.key)] });
 
   const onDrop = (e) => {
     e.preventDefault();
@@ -112,38 +148,50 @@ export default function PostEditor({ session, nav, listing, ownerName, onDiscard
   const toggleAmenity = (a) =>
     update({ amenities: form.amenities.includes(a) ? form.amenities.filter((x) => x !== a) : [...form.amenities, a] });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const next = validate(form);
     setErrors(next);
+    setFormError('');
     const firstInvalid = Object.keys(next).find((k) => next[k]);
     if (firstInvalid) {
       document.getElementById(`${id}-${firstInvalid}`)?.focus();
       return;
     }
-    onSave?.({
-      ...(listing ?? {}),
-      id: listing?.id ?? `post-${Date.now()}`,
-      name: form.name.trim(),
-      address: form.address.trim(),
-      area: form.address.split(',')[0].trim(),
-      price: Number(form.price.replace(/[^\d]/g, '')),
-      totalSlots: form.totalSlots,
-      slotsLeft: form.slotsLeft,
-      gender: form.gender,
-      roomType: form.roomType,
-      zone: form.zone,
-      description: form.description.trim(),
-      amenities: form.amenities,
-      photos: form.photos,
-      owner: listing?.owner ?? ownerName,
-      rating: listing?.rating ?? 0,
-      reviewCount: listing?.reviewCount ?? 0,
-      palette: listing?.palette ?? DEFAULT_PALETTE,
-    });
+    setSaving(true);
+    try {
+      await onSave?.({
+        id: listing?.id ?? createdId,
+        fields: {
+          name: form.name.trim(),
+          address: form.address.trim(),
+          price: Number(form.price.replace(/[^\d]/g, '')),
+          totalSlots: form.totalSlots,
+          slotsLeft: form.slotsLeft,
+          gender: form.gender,
+          roomType: form.roomType,
+          zone: form.zone,
+          description: form.description.trim(),
+          amenities: form.amenities,
+          distance: listing?.distance ?? '',
+        },
+        photos: form.photos.map((p) => (p.id ? { id: p.id } : { file: p.file })),
+        removedPhotoIds,
+        onCreated: setCreatedId,
+      });
+    } catch (error) {
+      if (FORM_FIELDS.includes(error?.field)) {
+        setErrors((prev) => ({ ...prev, [error.field]: error.message }));
+        document.getElementById(`${id}-${error.field}`)?.focus();
+      } else {
+        setFormError(error?.message || 'We couldn’t save your post. Please try again.');
+      }
+      setSaving(false);
+    }
   };
 
-  const previewListing = { photos: form.photos, palette: listing?.palette ?? DEFAULT_PALETTE };
+  const previewListing = { photos: form.photos.map((p) => p.url).filter(Boolean), palette: listing?.palette ?? DEFAULT_PALETTE };
   const slotsLabel = form.slotsLeft <= 0 ? 'Full' : `${form.slotsLeft} slot${form.slotsLeft === 1 ? '' : 's'} left`;
   const slotsTone = form.slotsLeft <= 0 ? ui.chipGray : form.slotsLeft === 1 ? ui.chipRed : ui.chipGreen;
 
@@ -166,20 +214,28 @@ export default function PostEditor({ session, nav, listing, ownerName, onDiscard
           >
             <UploadIcon size={34} />
             <span className={styles.dropTitle}>Click to upload photos or drag them here</span>
-            <span className={styles.dropHint}>JPG or PNG · up to {MAX_PHOTOS} photos</span>
+            <span className={styles.dropHint}>JPG, PNG or WebP · up to {MAX_PHOTOS} photos, 5 MB each · the first is the cover</span>
           </button>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png" multiple hidden onChange={addPhotos} />
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={addPhotos} />
           {photoError && <p className={ui.fieldError} role="alert">{photoError}</p>}
 
           {form.photos.length > 0 && (
             <ul className={styles.uploaded} aria-label="Uploaded photos">
-              {form.photos.map((src, i) => (
-                <li key={`${i}-${src.slice(-12)}`} className={styles.uploadedItem}>
-                  <img src={src} alt={`Upload ${i + 1} of ${form.photos.length}`} className={styles.uploadedImg} />
+              {form.photos.map((photo, i) => (
+                <li key={photo.key} className={styles.uploadedItem}>
+                  <img src={photo.url} alt={uploadLabel(i, form.photos.length)} className={styles.uploadedImg} />
+                  {i === 0 ? (
+                    <span className={styles.coverBadge}>Cover</span>
+                  ) : (
+                    <button type="button" className={styles.coverButton} onClick={() => makeCover(photo)}
+                      aria-label={`Make photo ${i + 1} the cover`}>
+                      Make cover
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={styles.removePhoto}
-                    onClick={() => update({ photos: form.photos.filter((_, j) => j !== i) })}
+                    onClick={() => removePhoto(photo)}
                     aria-label={`Remove photo ${i + 1}`}
                   >
                     <CloseIcon size={14} />
@@ -261,10 +317,12 @@ export default function PostEditor({ session, nav, listing, ownerName, onDiscard
             </div>
           </div>
 
+          {formError && <p className={ui.fieldError} role="alert">{formError}</p>}
+
           <div className={styles.actions}>
-            <button type="button" className={cx(ui.btn, ui.btnOutlineDanger)} onClick={onDiscard}>Discard</button>
-            <button type="submit" className={cx(ui.btn, ui.btnGreen, styles.save)}>
-              <CheckIcon size={20} /> Save Post
+            <button type="button" className={cx(ui.btn, ui.btnOutlineDanger)} onClick={onDiscard} disabled={saving}>Discard</button>
+            <button type="submit" className={cx(ui.btn, ui.btnGreen, styles.save)} disabled={saving} aria-busy={saving}>
+              <CheckIcon size={20} /> {saving ? 'Saving…' : 'Save Post'}
             </button>
           </div>
         </form>

@@ -293,72 +293,6 @@
   color: var(--gray-500);
 }
 
-/* ---------- Review request card ---------- */
-
-.requestCard {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 22px;
-  border-radius: 22px;
-}
-
-.requestPending  { border: 1.5px solid var(--yellow-400); background: var(--yellow-50); }
-.requestAccepted { border: 1.5px solid var(--green-600); background: var(--green-50); }
-.requestDeclined { border: 1.5px solid var(--gray-200); background: var(--gray-100); }
-
-.requestHead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.requestIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-}
-
-.iconYellow { background: var(--yellow-400); color: var(--navy-900); }
-.iconGreen  { background: var(--green-600); color: var(--white); }
-.iconRed    { background: var(--red-500); color: var(--white); }
-
-.requestTitle {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 21px;
-}
-
-.requestText {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 14px;
-  line-height: 21px;
-  color: var(--gray-700);
-}
-
-.requestNote {
-  margin: -4px 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--green-600);
-}
-
-.requestActions {
-  display: flex;
-  gap: 12px;
-}
-
-.requestButton {
-  align-self: flex-start;
-}
-
 /* ---------- Quick replies (boarder) ---------- */
 
 .quickReplies {
@@ -471,4 +405,17 @@
   /* One scrollable row, so wrapped chips don't eat the thread height */
   .quickReplies { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .banner { flex-wrap: wrap; }
+}
+
+/* Unread conversations stand out: heavier name and a red dot beside the time. */
+.chatNameUnread { font-weight: 800; }
+.chatNameRead { font-weight: 600; }
+
+.unreadDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #e5383b;
 }

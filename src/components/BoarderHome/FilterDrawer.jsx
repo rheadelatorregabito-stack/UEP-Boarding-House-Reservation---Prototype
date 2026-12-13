@@ -82,7 +82,18 @@ export default function FilterDrawer({ open, filters, zoneCounts, countResults, 
         : [...draft.zones, zone].sort(),
     });
 
-  const resultCount = countResults(draft);
+  // countResults(draft) may return a number or a promise (the server's count); null until it is known.
+  const [resultCount, setResultCount] = useState(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      Promise.resolve(countResults(draft))
+        .then((n) => { if (live) setResultCount(n); })
+        .catch(() => { if (live) setResultCount(null); });
+    }, 150);
+    return () => { live = false; clearTimeout(timer); };
+  }, [open, draft, countResults]);
 
   return (
     <dialog
@@ -229,7 +240,7 @@ export default function FilterDrawer({ open, filters, zoneCounts, countResults, 
             Reset all
           </button>
           <button type="submit" className={styles.applyButton}>
-            {resultCount === 0 ? 'No results' : `Show ${pluralize(resultCount, 'result')}`}
+            {resultCount === null ? 'Show results' : resultCount === 0 ? 'No results' : `Show ${pluralize(resultCount, 'result')}`}
           </button>
         </footer>
       </form>

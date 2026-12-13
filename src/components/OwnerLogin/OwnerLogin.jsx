@@ -64,7 +64,7 @@ const HouseIllustration = () => (
   </div>
 );
 
-export default function OwnerLogin({ onBack, onSubmit, onResetPassword, onCreateAccount, initialEmail = '', notice = '' }) {
+export default function OwnerLogin({ onBack, onSubmit, onRequestResetCode, onVerifyResetCode, onResetPassword, onCreateAccount, initialEmail = '', notice = '' }) {
   const headingRef = useRef(null);
   const isFirstRender = useRef(true);
 
@@ -142,6 +142,8 @@ export default function OwnerLogin({ onBack, onSubmit, onResetPassword, onCreate
             accountLabel="OWNER ACCOUNT"
             emailPlaceholder="owner@email.com"
             initialEmail={email}
+            onRequestCode={onRequestResetCode}
+            onVerifyCode={onVerifyResetCode}
             onResetPassword={onResetPassword}
             onCancel={() => setView('login')}
             onDone={finishRecovery}

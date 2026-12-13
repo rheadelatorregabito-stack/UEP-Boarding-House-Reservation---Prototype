@@ -261,3 +261,33 @@
   .twoCol { grid-template-columns: 1fr; }
   .uploadedImg { width: calc(50vw - 50px); height: auto; aspect-ratio: 140 / 100; }
 }
+
+/* Cover marker and "Make cover" on uploaded photos (the first photo is the feed's cover). */
+.coverBadge,
+.coverButton {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.coverBadge {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.coverButton {
+  background: rgba(11, 27, 77, 0.8);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.coverButton:focus-visible {
+  outline: 2px solid #ffc72c;
+  outline-offset: 2px;
+}

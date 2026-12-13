@@ -19,6 +19,9 @@ export default function ListingCard({ listing, onMessage, onView, viewOnly = fal
   return (
     <article className={styles.card} aria-labelledby={titleId}>
       <div className={styles.media}>
+        {listing.photos?.length ? (
+          <img className={`${styles.photo} ${styles.coverImg}`} src={listing.photos[0]} alt="" loading="lazy" />
+        ) : (
         <div
           className={styles.photo}
           style={{ '--sky': palette.sky, '--body': palette.body, '--roof': palette.roof }}
@@ -33,6 +36,7 @@ export default function ListingCard({ listing, onMessage, onView, viewOnly = fal
           </span>
           <span className={styles.roof} />
         </div>
+        )}
 
         <span className={`${styles.chip} ${styles.zoneChip}`}>
           <span className={styles.zonePin}><PinIcon size={13} /></span>
@@ -44,9 +48,9 @@ export default function ListingCard({ listing, onMessage, onView, viewOnly = fal
       <div className={styles.body}>
         <div className={styles.titleRow}>
           <h3 id={titleId} className={styles.title}>{name}</h3>
-          <span className={`${styles.chip} ${styles.rating}`} aria-label={`Rated ${rating} out of 5`}>
+          <span className={`${styles.chip} ${styles.rating}`} aria-label={rating ? `Rated ${rating} out of 5` : 'No ratings yet'}>
             <span className={styles.star}><StarIcon /></span>
-            {rating.toFixed(1)}
+            {rating ? rating.toFixed(1) : 'New'}
           </span>
         </div>
 

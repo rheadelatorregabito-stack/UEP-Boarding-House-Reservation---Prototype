@@ -312,3 +312,9 @@
   outline: 3px solid var(--navy-900);
   outline-offset: 2px;
 }
+
+/* An owner's cover photo in place of the illustration. */
+.coverImg {
+  display: block;
+  object-fit: cover;
+}

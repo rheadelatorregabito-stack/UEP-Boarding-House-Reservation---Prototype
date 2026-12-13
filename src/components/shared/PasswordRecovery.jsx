@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import recovery from './PasswordRecovery.module.css';
+import { PASSWORD_HINT, passwordError } from '../../utils/password';
 
 /* Three-step password recovery shared by the boarder and owner log-in screens:
-   email → 6-digit verification code → new password. `styles` is the parent screen's CSS module,
+   email → 6-digit verification code → new password. The server creates, stores (hashed) and checks the
+   code: onRequestCode(email), onVerifyCode({ email, code }) and onResetPassword({ email, code, password })
+   call POST /api/:role/forgot-password, /verify-reset-code and /reset-password. `styles` is the parent screen's CSS module,
    so the form matches that screen; the step row and demo code box come from this component's own module. */
 
 const Icon = ({ size = 20, strokeWidth = 1.67, children }) => (
@@ -55,8 +58,6 @@ const ShieldIcon = () => (
 );
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CODE_TTL_MS = 10 * 60 * 1000;
-const MAX_CODE_ATTEMPTS = 5;
 const STEP_LABELS = ['Email', 'Verify', 'New password'];
 const STEP_INDEX = { email: 0, code: 1, password: 2, done: 3 };
 
@@ -66,23 +67,15 @@ const validateEmail = (value) => {
   return '';
 };
 
+// Same password rule as registration and the server (src/utils/password.js).
 const validateNewPassword = (password, confirm) => {
-  if (!password) return { password: 'Create a new password.' };
-  if (password.length < 8) return { password: 'Use at least 8 characters.' };
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return { password: 'Include at least one letter and one number.' };
+  const problem = passwordError(password, { emptyMessage: 'Create a new password.' });
+  if (problem) return { password: problem };
   if (password !== confirm) return { confirm: 'Passwords don’t match.' };
   return {};
 };
 
-const randomCode = () => {
-  const value = window.crypto?.getRandomValues
-    ? window.crypto.getRandomValues(new Uint32Array(1))[0]
-    : Math.floor(Math.random() * 2 ** 32);
-  return String(value % 1000000).padStart(6, '0');
-};
-
-/* Stands in for an email service: there is no backend, so the code is shown on screen in demo mode. */
-const mockSendCode = () => new Promise((resolve) => setTimeout(resolve, 800));
+const messageOf = (err, fallback) => err?.message || fallback;
 
 function Field({ styles, id, label, icon, error, trailing, ...inputProps }) {
   const errorId = `${id}-error`;
@@ -130,6 +123,8 @@ export default function PasswordRecovery({
   accountLabel,
   emailPlaceholder,
   initialEmail = '',
+  onRequestCode,
+  onVerifyCode,
   onResetPassword,
   onCancel,
   onDone,
@@ -139,9 +134,8 @@ export default function PasswordRecovery({
 
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState(initialEmail);
-  const [code, setCode] = useState(null);
   const [codeInput, setCodeInput] = useState('');
-  const [attemptsLeft, setAttemptsLeft] = useState(MAX_CODE_ATTEMPTS);
+  const [verifiedCode, setVerifiedCode] = useState(''); // the code the server accepted in step 2
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -155,15 +149,22 @@ export default function PasswordRecovery({
 
   const clearError = (key) => setErrors((prev) => ({ ...prev, [key]: '', form: '' }));
 
+  // Asks the server for a code. Used by step 1 and by "Send a new code" in step 2.
   const sendCode = async () => {
     setBusy(true);
-    await mockSendCode();
-    setCode({ value: randomCode(), expiresAt: Date.now() + CODE_TTL_MS });
-    setAttemptsLeft(MAX_CODE_ATTEMPTS);
-    setCodeInput('');
-    setErrors({});
-    setBusy(false);
-    setStep('code');
+    try {
+      await onRequestCode?.(email.trim());
+      setCodeInput('');
+      setVerifiedCode('');
+      setErrors({});
+      setStep('code');
+    } catch (err) {
+      setErrors(step === 'code'
+        ? { code: messageOf(err, 'We couldn’t send a new code. Please try again.') }
+        : { email: messageOf(err, 'We couldn’t send a code. Please try again.') });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submitEmail = async (e) => {
@@ -174,29 +175,26 @@ export default function PasswordRecovery({
     if (!emailError) await sendCode();
   };
 
-  const submitCode = (e) => {
+  // The server checks the code (and counts wrong tries); the same code is sent again with the new password.
+  const submitCode = async (e) => {
     e.preventDefault();
-    if (!code || Date.now() > code.expiresAt) {
-      setErrors({ code: 'This code has expired. Send a new one.' });
+    if (busy) return;
+    const code = codeInput.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setErrors({ code: 'Enter the 6-digit code.' });
       return;
     }
-    if (attemptsLeft <= 0) {
-      setErrors({ code: 'Too many wrong attempts. Send a new code.' });
-      return;
+    setBusy(true);
+    try {
+      await onVerifyCode?.({ email: email.trim(), code });
+      setVerifiedCode(code);
+      setErrors({});
+      setStep('password');
+    } catch (err) {
+      setErrors({ code: messageOf(err, 'We couldn’t check that code. Please try again.') });
+    } finally {
+      setBusy(false);
     }
-    if (codeInput.trim() !== code.value) {
-      const left = attemptsLeft - 1;
-      setAttemptsLeft(left);
-      setErrors({
-        code: left > 0
-          ? `That code isn’t right. ${left} ${left === 1 ? 'try' : 'tries'} left.`
-          : 'Too many wrong attempts. Send a new code.',
-      });
-      return;
-    }
-    setErrors({});
-    setCode(null);
-    setStep('password');
   };
 
   const submitPassword = async (e) => {
@@ -208,10 +206,20 @@ export default function PasswordRecovery({
 
     setBusy(true);
     try {
-      await onResetPassword?.({ email: email.trim(), password: newPassword });
+      await onResetPassword?.({ email: email.trim(), code: verifiedCode, password: newPassword });
       setStep('done');
     } catch (err) {
-      setErrors({ form: err?.message || 'We couldn’t update your password. Please try again.' });
+      if (err?.field === 'code') {
+        // The code expired or was replaced meanwhile: back to step 2 with the server's message.
+        setCodeInput('');
+        setVerifiedCode('');
+        setErrors({ code: err.message });
+        setStep('code');
+      } else if (err?.field === 'password') {
+        setErrors({ password: err.message });
+      } else {
+        setErrors({ form: messageOf(err, 'We couldn’t update your password. Please try again.') });
+      }
     } finally {
       setBusy(false);
     }
@@ -235,16 +243,14 @@ export default function PasswordRecovery({
         </button>
         {header('Enter the code')}
         <p className={styles.subtitle}>
-          We sent a 6-digit verification code to <strong className={recovery.strong}>{email.trim()}</strong>.
-          It expires in 10 minutes.
+          If an account uses <strong className={recovery.strong}>{email.trim()}</strong>, we sent it a 6-digit
+          verification code. It expires in 10 minutes and allows 5 tries.
         </p>
 
-        {code && (
-          <div className={recovery.demoCode} role="note">
-            <span className={recovery.demoLabel}>Demo mode · no email is sent</span>
-            Your verification code is <strong className={recovery.demoValue}>{code.value}</strong>
-          </div>
-        )}
+        <div className={recovery.demoCode} role="note">
+          <span className={recovery.demoLabel}>Local demo · no email is sent</span>
+          The code is printed in the terminal running <strong className={recovery.strong}>npm run server</strong>.
+        </div>
 
         <Field
           styles={styles}
@@ -260,7 +266,9 @@ export default function PasswordRecovery({
           onChange={(e) => { setCodeInput(e.target.value.replace(/\D/g, '')); clearError('code'); }}
         />
 
-        <button type="submit" className={styles.submit} disabled={codeInput.length !== 6}>Verify code</button>
+        <button type="submit" className={styles.submit} disabled={busy || codeInput.length !== 6} aria-busy={busy}>
+          {busy ? 'Checking…' : 'Verify code'}
+        </button>
 
         <button
           type="button"
@@ -278,7 +286,7 @@ export default function PasswordRecovery({
     return (
       <form className={styles.formContent} onSubmit={submitPassword} noValidate>
         {header('New password')}
-        <p className={styles.subtitle}>Use at least 8 characters with at least one letter and one number.</p>
+        <p className={styles.subtitle}>{PASSWORD_HINT}</p>
 
         <Field
           styles={styles}

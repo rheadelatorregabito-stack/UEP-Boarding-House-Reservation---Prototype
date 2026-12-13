@@ -21,3 +21,12 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# uploaded credential photos (private)
+/server/uploads
+
+# server settings with secrets (copy server/.env.example)
+/server/.env
+sample_permit_TEST.png
+server/.env
+server/uploads/*

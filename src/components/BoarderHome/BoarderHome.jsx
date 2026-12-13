@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import styles from './BoarderHome.module.css';
 import ListingCard from './ListingCard';
 import FilterDrawer from './FilterDrawer';
@@ -6,26 +6,39 @@ import BoarderTopBar from '../BoarderTopBar/BoarderTopBar';
 import { ChevronDownIcon, FilterIcon, LockIcon, SearchIcon } from './icons';
 import {
   DEFAULT_FILTERS,
-  LISTINGS,
   SORT_OPTIONS,
-  ZONES,
   countActiveFilters,
-  filterListings,
+  feedParams,
   pluralize,
-  sortListings,
 } from './listings';
 
+const PAGE_SIZE = 12;
+const SEARCH_DELAY_MS = 250; // wait for a pause in typing before asking the server
+
+/* `value`, but only after it has stopped changing for `delay` ms. */
+function useDebounced(value, delay) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+/* The feed (Home) for students and owners. Listings come from the server, already searched, filtered,
+   sorted and paged: loadListings(params) is GET /api/listings (src/api/listings.js → listListings). */
 export default function BoarderHome({
   session,
   subtitle,
-  listings = LISTINGS,
+  loadListings,
   onLogout,
   onOpenMessages,
   onOpenProfile,
   onPost,
   onViewPost,
 }) {
-  const { role = 'boarder', email, name } = session ?? {};
+  // session.approved (owners): the admin approved their credentials (owner_credentials, both 'approved').
+  const { role = 'boarder', email, name, photo, approved = false } = session ?? {};
   const isOwner = role === 'owner';
   const searchId = useId();
   const sortId = useId();
@@ -36,20 +49,47 @@ export default function BoarderHome({
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const visibleListings = useMemo(
-    () => sortListings(filterListings(listings, filters, query), sort),
-    [listings, filters, query, sort],
-  );
+  const searchQuery = useDebounced(query, SEARCH_DELAY_MS);
+  const params = useMemo(() => feedParams(filters, searchQuery, sort), [filters, searchQuery, sort]);
 
-  const zoneCounts = useMemo(
-    () => Object.fromEntries(ZONES.map((zone) => [zone, listings.filter((l) => l.zone === zone).length])),
-    [listings],
-  );
+  // status: 'loading' | 'ready' | 'error'. `listings` holds every page loaded so far.
+  const [feed, setFeed] = useState({ listings: [], total: 0, page: 1, pages: 1, zoneCounts: {}, status: 'loading', error: '' });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
 
+  // First page again whenever the search, filters or sort change.
+  useEffect(() => {
+    let live = true;
+    setFeed((f) => ({ ...f, status: 'loading', error: '' }));
+    loadListings({ ...params, page: 1, limit: PAGE_SIZE })
+      .then((data) => { if (live) setFeed({ ...data, status: 'ready', error: '' }); })
+      .catch((error) => { if (live) setFeed((f) => ({ ...f, status: 'error', error: error.message })); });
+    return () => { live = false; };
+  }, [params, loadListings, reloadKey]);
+
+  const showMore = async () => {
+    setLoadingMore(true);
+    try {
+      const data = await loadListings({ ...params, page: feed.page + 1, limit: PAGE_SIZE });
+      setFeed((f) => {
+        const seen = new Set(f.listings.map((l) => l.id));
+        return { ...data, listings: [...f.listings, ...data.listings.filter((l) => !seen.has(l.id))], status: 'ready', error: '' };
+      });
+    } catch (error) {
+      setFeed((f) => ({ ...f, error: error.message }));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // The filter panel's "Show N results" asks the server how many listings the draft filters match.
   const countResults = useCallback(
-    (draftFilters) => filterListings(listings, draftFilters, query).length,
-    [listings, query],
+    (draftFilters) => loadListings({ ...feedParams(draftFilters, searchQuery, sort), limit: 1 }).then((data) => data.total),
+    [loadListings, searchQuery, sort],
   );
+
+  const visibleListings = feed.listings;
+  const zoneCounts = feed.zoneCounts ?? {};
 
   const activeFilterCount = countActiveFilters(filters);
 
@@ -71,6 +111,7 @@ export default function BoarderHome({
         role={role}
         email={email}
         name={name}
+        photo={photo}
         subtitle={subtitle}
         active="home"
         onOpenMessages={onOpenMessages}
@@ -126,10 +167,12 @@ export default function BoarderHome({
           </form>
         </section>
 
-        {isOwner && (
-          <p className={styles.viewOnlyBanner}>
+        {/* Only while the owner's credentials are under review: once approved, the banner goes away. */}
+        {isOwner && !approved && (
+          <p className={styles.viewOnlyBanner} role="status">
             <LockIcon size={22} />
-            View-only mode: as an owner you can check other owners’ posts, but you cannot reserve or message them.
+            Your credentials are under review. You can browse boarding houses for now; posting your own unlocks
+            once the admin approves your account.
           </p>
         )}
 
@@ -141,7 +184,7 @@ export default function BoarderHome({
 
             <div className={styles.resultsMeta}>
               <span className={styles.resultsCount} aria-live="polite">
-                {pluralize(visibleListings.length, 'listing')}
+                {feed.status === 'loading' ? 'Loading…' : pluralize(feed.total, 'listing')}
               </span>
 
               <label htmlFor={sortId} className={styles.sort}>
@@ -161,14 +204,36 @@ export default function BoarderHome({
             </div>
           </div>
 
-          {visibleListings.length > 0 ? (
-            <ul className={styles.grid}>
-              {visibleListings.map((listing) => (
-                <li key={listing.id} className={styles.gridItem}>
-                  <ListingCard listing={listing} onMessage={onOpenMessages} onView={onViewPost} viewOnly={isOwner} />
-                </li>
-              ))}
-            </ul>
+          {feed.status === 'error' && visibleListings.length === 0 ? (
+            <div className={styles.empty} role="alert">
+              <p className={styles.emptyTitle}>Couldn’t load boarding houses</p>
+              <p className={styles.emptyText}>{feed.error}</p>
+              <button type="button" className={styles.emptyButton} onClick={() => setReloadKey((k) => k + 1)}>
+                Try again
+              </button>
+            </div>
+          ) : feed.status === 'loading' && visibleListings.length === 0 ? (
+            <div className={styles.empty} aria-busy="true">
+              <p className={styles.emptyTitle}>Loading boarding houses…</p>
+            </div>
+          ) : visibleListings.length > 0 ? (
+            <>
+              <ul className={styles.grid} aria-busy={feed.status === 'loading'}>
+                {visibleListings.map((listing) => (
+                  <li key={listing.id} className={styles.gridItem}>
+                    <ListingCard listing={listing} onMessage={onOpenMessages} onView={onViewPost} viewOnly={isOwner} />
+                  </li>
+                ))}
+              </ul>
+              {feed.error && <p className={styles.emptyText} role="alert">{feed.error}</p>}
+              {visibleListings.length < feed.total && (
+                <div className={styles.more}>
+                  <button type="button" className={styles.emptyButton} onClick={showMore} disabled={loadingMore}>
+                    {loadingMore ? 'Loading…' : `Show more (${feed.total - visibleListings.length} left)`}
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <div className={styles.empty}>
               <p className={styles.emptyTitle}>No boarding houses match your search</p>

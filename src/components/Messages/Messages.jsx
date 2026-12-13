@@ -1,82 +1,23 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import styles from './Messages.module.css';
 import { Avatar, Screen, cx, ui } from '../shared/ui';
-import { BackIcon, BellIcon, CheckIcon, ClockIcon, CloseIcon, EditIcon, SearchIcon, SendIcon } from '../BoarderHome/icons';
-import { QUICK_REPLIES, helperReplyFor, topicsFor } from '../../data/messages';
+import { BackIcon, BellIcon, SearchIcon, SendIcon } from '../BoarderHome/icons';
+import { QUICK_REPLIES } from '../../data/messages';
 
-function RequestCard({ isOwner, status, requester, listingName, onAccept, onDecline, onWriteReview }) {
-  if (status === 'pending') {
-    return (
-      <section className={cx(styles.requestCard, styles.requestPending)} aria-label="Review request">
-        <div className={styles.requestHead}>
-          <span className={cx(styles.requestIcon, styles.iconYellow)}><BellIcon size={22} /></span>
-          <p className={styles.requestTitle}>Review request</p>
-        </div>
-        {isOwner ? (
-          <>
-            <p className={styles.requestText}>
-              {requester} asked to leave a review for {listingName}. Accept to let them write one.
-            </p>
-            <div className={styles.requestActions}>
-              <button type="button" className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger)} onClick={onDecline}>
-                <CloseIcon size={18} /> Decline
-              </button>
-              <button type="button" className={cx(ui.btn, ui.btnSmall, ui.btnGreen)} onClick={onAccept}>
-                <CheckIcon size={18} /> Accept
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className={styles.requestText}>
-            <ClockIcon size={14} /> You asked to review {listingName}. Waiting for the owner to reply.
-          </p>
-        )}
-      </section>
-    );
-  }
+// Below this width the list and the chat take turns (Messages.module.css).
+const NARROW = '(max-width: 860px)';
 
-  if (status === 'accepted') {
-    return (
-      <section className={cx(styles.requestCard, styles.requestAccepted)} aria-label="Review request accepted">
-        <div className={styles.requestHead}>
-          <span className={cx(styles.requestIcon, styles.iconGreen)}><CheckIcon size={22} /></span>
-          <p className={styles.requestTitle}>Review request accepted</p>
-        </div>
-        {isOwner ? (
-          <>
-            <p className={styles.requestText}>
-              You accepted {requester}'s request. They can now write a review for {listingName}.
-            </p>
-            <p className={styles.requestNote}>{requester.split(' ')[0]} has been notified.</p>
-          </>
-        ) : (
-          onWriteReview && (
-            <button type="button" className={cx(ui.btn, ui.btnSmall, ui.btnGreen, styles.requestButton)} onClick={onWriteReview}>
-              <EditIcon size={18} /> Write your review
-            </button>
-          )
-        )}
-      </section>
-    );
-  }
-
-  if (status === 'declined') {
-    return (
-      <section className={cx(styles.requestCard, styles.requestDeclined)} aria-label="Review request declined">
-        <div className={styles.requestHead}>
-          <span className={cx(styles.requestIcon, styles.iconRed)}><CloseIcon size={22} /></span>
-          <p className={styles.requestTitle}>Review request declined</p>
-        </div>
-        <p className={styles.requestText}>
-          {isOwner
-            ? `You declined ${requester}'s request. They have been notified and cannot post a review for this boarding house.`
-            : `The owner declined your request to review ${listingName}.`}
-        </p>
-      </section>
-    );
-  }
-
-  return null;
+function useNarrowScreen() {
+  const query = () => window.matchMedia?.(NARROW);
+  const [narrow, setNarrow] = useState(() => Boolean(query()?.matches));
+  useEffect(() => {
+    const media = query();
+    if (!media?.addEventListener) return undefined;
+    const update = () => setNarrow(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return narrow;
 }
 
 const PREVIEW_PREFIX = { me: 'You: ', bot: 'Auto-reply: ' };
@@ -87,24 +28,28 @@ export default function Messages({
   nav,
   threads,
   initialThreadId,
-  reviewRequests = {},
-  requesterName = 'The student',
-  listingNames = {},
-  listings = [],
+  loading = false,
+  error = '',
+  onSelectThread,
   onSend,
-  onOpenThread,
-  onAcceptRequest,
-  onDeclineRequest,
-  onWriteReview,
+  // False for owners whose credentials aren't approved yet: they can read but not write.
+  canSend = true,
+  // Owners: how many review requests wait for an answer (from the server), and where to answer them.
+  reviewRequestCount = 0,
+  onViewReviewRequests,
 }) {
   const isOwner = session?.role === 'owner';
   const searchId = useId();
   const [activeId, setActiveId] = useState(initialThreadId ?? threads[0]?.id);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
+  const [sendError, setSendError] = useState('');
+  const [sending, setSending] = useState(false);
   const [mobileThreadOpen, setMobileThreadOpen] = useState(Boolean(initialThreadId));
   const bubblesRef = useRef(null);
-  const requestRef = useRef(null);
+
+  // On a phone the chat is hidden behind the list until it is tapped.
+  const narrow = useNarrowScreen();
 
   useEffect(() => {
     if (initialThreadId) setActiveId(initialThreadId);
@@ -112,62 +57,60 @@ export default function Messages({
 
   const active = threads.find((t) => t.id === activeId) ?? threads[0];
 
-  // Owner: which thread holds the pending review request (the requester's conversation).
-  const pendingThread = isOwner
-    ? threads.find((t) => t.requester && reviewRequests[t.listingId] === 'pending')
-    : null;
-
   const visibleThreads = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return threads;
     return threads.filter((t) =>
-      [t.contact, t.context, t.detail, t.messages.at(-1)?.text].join(' ').toLowerCase().includes(q));
+      [t.contact, t.context, t.detail, t.lastMessage?.text].join(' ').toLowerCase().includes(q));
   }, [threads, query]);
+
+  // Keep the chat on screen selected when a new message moves another one to the top of the list.
+  useEffect(() => {
+    if (active?.id) setActiveId(active.id);
+  }, [active?.id]);
+
+  const shownId = !narrow || mobileThreadOpen ? active?.id : undefined;
+  useEffect(() => {
+    onSelectThread?.(shownId);
+  }, [shownId, onSelectThread]);
 
   useEffect(() => {
     const el = bubblesRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [active?.id, active?.messages.length, reviewRequests]);
-
-  useEffect(() => {
-    if (active?.unread) onOpenThread?.(active.id);
-  }, [active?.id, active?.unread, onOpenThread]);
+  }, [active?.id, active?.messages.length]);
 
   const openThread = (id) => {
     setActiveId(id);
     setDraft('');
+    setSendError('');
     setMobileThreadOpen(true);
   };
 
-  // Boarder messages get the helper's answer for each topic the listing data covers; owners reply themselves.
-  const activeListing = active ? listings.find((l) => l.id === active.listingId) : null;
-  const sendWithAutoReply = (text, topics) => {
-    if (!active) return;
-    onSend?.(active.id, text);
-    if (isOwner) return;
-    topics
-      .map((topic) => helperReplyFor(topic, activeListing))
-      .filter(Boolean)
-      .forEach((reply) => onSend?.(active.id, reply, 'bot'));
+  // The server adds the auto-replies to a student's message. A message that wasn't saved goes back into
+  // the box, so it isn't lost.
+  const deliver = async (text, topic) => {
+    if (!active || !canSend) return false;
+    setSendError('');
+    try {
+      await onSend?.(active.id, text, topic);
+      return true;
+    } catch (failure) {
+      setSendError(failure.message);
+      return false;
+    }
   };
 
-  const send = (e) => {
+  const send = async (e) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    sendWithAutoReply(text, topicsFor(text));
+    if (!text || sending) return;
+    setSending(true);
     setDraft('');
+    if (!await deliver(text)) setDraft((typed) => typed || text);
+    setSending(false);
   };
 
-  const sendQuickReply = ({ text, topic }) => sendWithAutoReply(text, [topic]);
-
-  const viewRequest = () => {
-    openThread(pendingThread.id);
-    requestAnimationFrame(() => requestRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-  };
-
-  const requestStatus = active ? reviewRequests[active.listingId] : undefined;
-  const showRequest = active && requestStatus && requestStatus !== 'reviewed' && (!isOwner || active.requester);
+  const sendQuickReply = ({ text, topic }) => deliver(text, topic);
 
   return (
     <Screen session={session} nav={nav} active="messages">
@@ -180,15 +123,19 @@ export default function Messages({
         </p>
       </div>
 
-      {pendingThread && (
+      {error && <p className={ui.fieldError} role="alert">{error}</p>}
+
+      {isOwner && reviewRequestCount > 0 && (
         <div className={cx(ui.notice, styles.banner)} role="status">
           <BellIcon size={24} />
           <span className={styles.bannerText}>
-            New review request: {pendingThread.contact} wants to review {listingNames[pendingThread.listingId] ?? 'your boarding house'}.
+            {reviewRequestCount === 1 ? 'A student wants' : `${reviewRequestCount} students want`} to review your boarding house.
           </span>
-          <button type="button" className={cx(ui.btn, ui.btnSmall, ui.btnNavy)} onClick={viewRequest}>
-            View request
-          </button>
+          {onViewReviewRequests && (
+            <button type="button" className={cx(ui.btn, ui.btnSmall, ui.btnNavy)} onClick={onViewReviewRequests}>
+              View requests
+            </button>
+          )}
         </div>
       )}
 
@@ -209,7 +156,7 @@ export default function Messages({
 
           <ul className={styles.chats}>
             {visibleThreads.map((t) => {
-              const last = t.messages.at(-1);
+              const last = t.lastMessage;
               const isActive = t.id === active?.id;
               return (
                 <li key={t.id}>
@@ -219,11 +166,14 @@ export default function Messages({
                     aria-current={isActive ? 'true' : undefined}
                     onClick={() => openThread(t.id)}
                   >
-                    <Avatar name={t.contact} color={t.color} size={48} />
+                    <Avatar name={t.contact} src={t.photo} size={48} />
                     <span className={styles.chatText}>
                       <span className={styles.chatTop}>
-                        <span className={styles.chatName}>{t.contact}</span>
-                        <span className={cx(styles.chatTime, t.unread > 0 && styles.chatTimeUnread)}>{t.time}</span>
+                        <span className={cx(styles.chatName, t.unread > 0 ? styles.chatNameUnread : styles.chatNameRead)}>{t.contact}</span>
+                        <span className={cx(styles.chatTime, t.unread > 0 && styles.chatTimeUnread)}>
+                          {t.unread > 0 && <span className={styles.unreadDot} aria-hidden="true" />}
+                          {t.time}
+                        </span>
                       </span>
                       {t.context && <span className={styles.chatContext}>{t.context}</span>}
                       <span className={cx(styles.chatPreview, t.unread > 0 && styles.chatPreviewUnread)}>
@@ -237,7 +187,7 @@ export default function Messages({
                 </li>
               );
             })}
-            {visibleThreads.length === 0 && <li className={styles.noResults}>No conversations match “{query}”.</li>}
+            {visibleThreads.length === 0 && query && <li className={styles.noResults}>No conversations match “{query}”.</li>}
           </ul>
         </aside>
 
@@ -252,7 +202,7 @@ export default function Messages({
               >
                 <BackIcon />
               </button>
-              <Avatar name={active.contact} color={active.color} size={48} />
+              <Avatar name={active.contact} src={active.photo} size={48} />
               <div>
                 <p className={styles.threadName}>{active.contact}</p>
                 <p className={styles.threadDetail}>{active.detail}</p>
@@ -261,7 +211,9 @@ export default function Messages({
 
             <div ref={bubblesRef} className={styles.bubbles} aria-live="polite">
               {active.messages.length === 0 && (
-                <p className={styles.emptyThread}>Say hi to {active.contact} — ask about slots, rent or visiting.</p>
+                <p className={styles.emptyThread}>
+                  {active.loaded ? `Say hi to ${active.contact} — ask about slots, rent or visiting.` : 'Loading messages…'}
+                </p>
               )}
               {active.messages.map((m) => (
                 <div key={m.id} className={cx(styles.bubbleRow, m.from === 'me' && styles.bubbleRowMe)}>
@@ -274,19 +226,6 @@ export default function Messages({
                   </p>
                 </div>
               ))}
-              {showRequest && (
-                <div ref={requestRef}>
-                  <RequestCard
-                    isOwner={isOwner}
-                    status={requestStatus}
-                    requester={active.requester ?? requesterName}
-                    listingName={listingNames[active.listingId] ?? 'this boarding house'}
-                    onAccept={() => onAcceptRequest?.(active.listingId)}
-                    onDecline={() => onDeclineRequest?.(active.listingId)}
-                    onWriteReview={onWriteReview ? () => onWriteReview(active.listingId) : undefined}
-                  />
-                </div>
-              )}
             </div>
 
             {!isOwner && (
@@ -299,6 +238,11 @@ export default function Messages({
               </div>
             )}
 
+            {sendError && <p className={ui.fieldError} role="alert">{sendError}</p>}
+            {!canSend && (
+              <p className={ui.notice} role="status">You can send messages once the admin approves your credentials.</p>
+            )}
+
             <form className={cx(styles.composer, !isOwner && styles.composerWithChips)} onSubmit={send}>
               <label className={styles.composerField}>
                 <span className={ui.visuallyHidden}>Message</span>
@@ -309,16 +253,17 @@ export default function Messages({
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   maxLength={1000}
+                  disabled={!canSend}
                 />
               </label>
-              <button type="submit" className={styles.sendButton} aria-label="Send message" disabled={!draft.trim()}>
+              <button type="submit" className={styles.sendButton} aria-label="Send message" disabled={!canSend || sending || !draft.trim()}>
                 <SendIcon size={20} />
               </button>
             </form>
           </section>
         ) : (
           <section className={styles.thread}>
-            <p className={styles.emptyThread}>No conversations yet.</p>
+            <p className={styles.emptyThread}>{loading ? 'Loading conversations…' : 'No conversations yet.'}</p>
           </section>
         )}
       </div>

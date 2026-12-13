@@ -188,3 +188,26 @@
   .requestCard { flex-wrap: wrap; }
   .requestCard button { width: 100%; }
 }
+
+/* What the reviewer liked, and the review's footer (verified chip, delete for your own review). */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag {
+  background: #e8f0ff;
+  color: #1d4ed8;
+}
+
+.reviewFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}

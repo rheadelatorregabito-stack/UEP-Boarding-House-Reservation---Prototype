@@ -35,16 +35,23 @@ const REQUEST_CARD = {
   },
 };
 
+/* A listing's reviews from GET /api/listings/:id/reviews: summary { total, average, breakdown } and
+   reviews [{ id, author, color, when, rating, text, tags, mine }]. requestStatus is the student's review
+   request for this listing ('none' | 'pending' | 'accepted' | 'declined' | 'reviewed'). */
 export default function Reviews({
   session,
   nav,
   listing,
   summary,
+  reviews = [],
   requestStatus = 'none',
+  busy = false,
+  error = '',
   onBack,
   onRequestReview,
   onViewRequest,
   onWriteReview,
+  onDeleteReview,
 }) {
   const isOwner = session?.role === 'owner';
   const card = REQUEST_CARD[requestStatus] ?? REQUEST_CARD.none;
@@ -90,17 +97,19 @@ export default function Reviews({
                 <p className={styles.requestBody}>{card.text}</p>
               </div>
               {card.button && (
-                <button type="button" className={cx(ui.btn, ui.btnYellow)} onClick={cardAction}>
+                <button type="button" className={cx(ui.btn, ui.btnYellow)} onClick={cardAction} disabled={busy} aria-busy={busy}>
                   <card.icon /> {card.button}
                 </button>
               )}
             </section>
           )}
 
-          {summary.reviews.length === 0 ? (
+          {error && <p className={ui.fieldError} role="alert">{error}</p>}
+
+          {reviews.length === 0 ? (
             <p className={cx(ui.card, styles.empty)}>No reviews yet.</p>
           ) : (
-            summary.reviews.map((review) => (
+            reviews.map((review) => (
               <article key={review.id} className={styles.review}>
                 <div className={styles.reviewHead}>
                   <Avatar name={review.author} color={review.color} />
@@ -111,9 +120,21 @@ export default function Reviews({
                   <Stars value={review.rating} />
                 </div>
                 <p className={styles.reviewText}>{review.text}</p>
-                <span className={cx(ui.chip, ui.chipSoftGreen, styles.verified)}>
-                  <CheckIcon size={13} /> Verified boarder
-                </span>
+                {review.tags?.length > 0 && (
+                  <ul className={styles.tags} aria-label="Liked">
+                    {review.tags.map((tag) => <li key={tag} className={cx(ui.chip, styles.tag)}>{tag}</li>)}
+                  </ul>
+                )}
+                <div className={styles.reviewFoot}>
+                  <span className={cx(ui.chip, ui.chipSoftGreen, styles.verified)}>
+                    <CheckIcon size={13} /> {review.mine ? 'Your review' : 'Verified boarder'}
+                  </span>
+                  {review.mine && onDeleteReview && (
+                    <button type="button" className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger)} onClick={() => onDeleteReview(review)} disabled={busy}>
+                      Delete my review
+                    </button>
+                  )}
+                </div>
               </article>
             ))
           )}

@@ -8,6 +8,8 @@ import { REVIEW_TAGS } from '../../data/reviews';
 const RATING_WORDS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 const MIN_LENGTH = 10;
 
+/* onSubmit({ rating, tags, text }) posts the review (POST /api/listings/:id/reviews) and may reject with the
+   server's message, e.g. when the owner's permission is missing. */
 export default function WriteReview({ session, nav, listing, onCancel, onSubmit }) {
   const id = useId();
   const [rating, setRating] = useState(0);
@@ -15,17 +17,24 @@ export default function WriteReview({ session, nav, listing, onCancel, onSubmit 
   const [tags, setTags] = useState([]);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
 
   const toggleTag = (tag) =>
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!rating) return setError('Choose a star rating.');
-    if (text.trim().length < MIN_LENGTH) return setError(`Write at least ${MIN_LENGTH} characters about your stay.`);
+    if (sending) return;
+    if (!rating) { setError('Choose a star rating.'); return; }
+    if (text.trim().length < MIN_LENGTH) { setError(`Write at least ${MIN_LENGTH} characters about your stay.`); return; }
     setError('');
-    onSubmit?.({ rating, tags, text: text.trim() });
-    return undefined;
+    setSending(true);
+    try {
+      await onSubmit?.({ rating, tags, text: text.trim() });
+    } catch (err) {
+      setError(err?.message || 'We couldn’t send your review. Please try again.');
+      setSending(false);
+    }
   };
 
   const shown = hover || rating;
@@ -108,8 +117,8 @@ export default function WriteReview({ session, nav, listing, onCancel, onSubmit 
 
         <div className={styles.actions}>
           <button type="button" className={cx(ui.btn, ui.btnOutlineMuted)} onClick={onCancel}>Cancel</button>
-          <button type="submit" className={cx(ui.btn, ui.btnGreen, styles.submit)}>
-            <SendIcon /> Submit review
+          <button type="submit" className={cx(ui.btn, ui.btnGreen, styles.submit)} disabled={sending} aria-busy={sending}>
+            <SendIcon /> {sending ? 'Sending…' : 'Submit review'}
           </button>
         </div>
       </form>

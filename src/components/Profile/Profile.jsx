@@ -3,15 +3,26 @@ import { Avatar, Screen, cx, ui } from '../shared/ui';
 import ListingPhoto from '../shared/ListingPhoto';
 import { CameraIcon, EditIcon, LinkIcon, MailIcon, PhoneIcon, PinIcon, PlusIcon, ShieldIcon } from '../BoarderHome/icons';
 import { GENDER_LABELS, ROOM_LABELS, formatPrice } from '../BoarderHome/listings';
+import { socialDisplay, socialHref } from '../../utils/socialLinks';
 
 const RESERVATION_CHIP = {
   pending: { label: 'Waiting for owner', className: ui.chipYellow },
-  confirmed: { label: 'Confirmed', className: ui.chipGreen },
+  approved: { label: 'Approved', className: ui.chipGreen },
+  declined: { label: 'Declined', className: ui.chipRed },
+  cancelled: { label: 'Cancelled', className: ui.chipGray },
 };
+
+// '2027-01-05' → 'Jan 5, 2027' (read as a local date, so it doesn't shift with the time zone).
+const formatDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 const slotsChip = (n) =>
   n <= 0 ? { label: 'Full', className: ui.chipGray }
     : { label: `${n} slot${n === 1 ? '' : 's'} left`, className: n === 1 ? ui.chipRed : ui.chipGreen };
+
+// An owner's listing: archived ones are hidden from the feed; published ones show their slots.
+const ownListingChip = (l) => (l.status === 'archived'
+  ? { label: 'Archived · hidden from Home', className: ui.chipGray }
+  : slotsChip(l.slotsLeft));
 
 const listingMeta = (l) => `Zone ${l.zone} · ${l.gender === 'mixed' ? 'Both' : GENDER_LABELS[l.gender]} · ${ROOM_LABELS[l.roomType]}`;
 
@@ -78,21 +89,39 @@ export default function Profile({
   session,
   nav,
   profile,
-  reservation,
+  // Student: their reservations (newest first), with `post` = the listing when it is still visible.
+  reservations = [],
+  onCancelReservation,
+  // Owner: pending and approved reservations for their listings.
+  ownerReservations = [],
+  onAnswerReservation,
+  reservationsError = '',
   myReviews = [],
   ownersMessaged = [],
   onOpenListing,
   ownerListings = [],
   currentBoarders = [],
-  boarderCount = 0,
-  rating,
+  // Owner: GET /api/owners/me/stats (null until loaded).
+  stats,
   credentialsStatus = 'review',
   onEditListing,
   onAddListing,
+  onToggleListingStatus,
+  onDeleteListing,
+  listingsError = '',
+  // Owner: review requests waiting for an answer (GET /api/owners/me/review-requests).
+  reviewRequests = [],
+  reviewRequestsError = '',
+  onAnswerReviewRequest,
+  // Student: delete one of their reviews (DELETE /api/reviews/:id).
+  onDeleteReview,
+  reviewsError = '',
   onEditProfile,
 }) {
   const isOwner = session?.role === 'owner';
   const name = profile.name;
+  const boarderCount = stats?.boarders ?? 0;
+  const rating = stats?.rating;
 
   const socials = [
     { key: 'facebook', label: 'Facebook' },
@@ -152,23 +181,131 @@ export default function Profile({
             <p className={styles.bio}>{profile.bio || 'Add a short bio so others know a bit about you.'}</p>
           </Section>
 
+          {isOwner && (
+            <Section title="Reservations" className={styles.requestsSection}>
+              {reservationsError && <p className={ui.fieldError} role="alert">{reservationsError}</p>}
+              {ownerReservations.length === 0 ? (
+                <p className={styles.muted}>No reservations yet. Students can reserve a slot from your posts.</p>
+              ) : (
+                <ul className={styles.requestList}>
+                  {ownerReservations.map((r) => (
+                    <li key={r.id} className={styles.requestRow}>
+                      <div className={styles.listingText}>
+                        <p className={styles.listingName}>{r.boarder.name}</p>
+                        <p className={styles.listingMeta}>
+                          {r.listing.name} · move in {formatDate(r.moveInDate)} · {r.boarder.contactNumber}
+                        </p>
+                        {r.note && <p className={styles.bio}>{r.note}</p>}
+                      </div>
+                      <div className={styles.rowActions}>
+                        {r.status === 'pending' ? (
+                          <>
+                            <button
+                              type="button"
+                              className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger)}
+                              onClick={() => onAnswerReservation?.(r, 'declined')}
+                              aria-label={`Decline ${r.boarder.name}'s reservation at ${r.listing.name}`}
+                            >
+                              Decline
+                            </button>
+                            <button
+                              type="button"
+                              className={cx(ui.btn, ui.btnSmall, ui.btnGreen)}
+                              onClick={() => onAnswerReservation?.(r, 'approved')}
+                              aria-label={`Approve ${r.boarder.name}'s reservation at ${r.listing.name}`}
+                            >
+                              Approve
+                            </button>
+                          </>
+                        ) : (
+                          <span className={cx(ui.chip, ui.chipGreen)}>Approved</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          )}
+
+          {isOwner && (
+            <Section title="Review requests" className={styles.requestsSection}>
+              {reviewRequestsError && <p className={ui.fieldError} role="alert">{reviewRequestsError}</p>}
+              {reviewRequests.length === 0 ? (
+                <p className={styles.muted}>No review requests right now. Students who stayed with you can ask to leave a review.</p>
+              ) : (
+                <ul className={styles.requestList}>
+                  {reviewRequests.map((request) => (
+                    <li key={request.id} className={styles.requestRow}>
+                      <div className={styles.listingText}>
+                        <p className={styles.listingName}>{request.boarder.name}</p>
+                        <p className={styles.listingMeta}>Wants to review {request.listing.name} · {request.when}</p>
+                      </div>
+                      <div className={styles.rowActions}>
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger)}
+                          onClick={() => onAnswerReviewRequest?.(request, 'declined')}
+                          aria-label={`Decline ${request.boarder.name}'s request to review ${request.listing.name}`}
+                        >
+                          Decline
+                        </button>
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnGreen)}
+                          onClick={() => onAnswerReviewRequest?.(request, 'accepted')}
+                          aria-label={`Accept ${request.boarder.name}'s request to review ${request.listing.name}`}
+                        >
+                          Accept
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          )}
+
           {isOwner ? (
             <Section title="My boarding houses">
+              {listingsError && <p className={ui.fieldError} role="alert">{listingsError}</p>}
               {ownerListings.length === 0 && <p className={styles.muted}>You haven't posted a boarding house yet.</p>}
               {ownerListings.map((listing) => (
                 <ListingRow
                   key={listing.id}
                   listing={listing}
-                  chip={slotsChip(listing.slotsLeft)}
+                  chip={ownListingChip(listing)}
                   action={(
-                    <button
-                      type="button"
-                      className={cx(ui.iconButton, styles.rowEdit)}
-                      onClick={() => onEditListing?.(listing)}
-                      aria-label={`Edit ${listing.name}`}
-                    >
-                      <EditIcon size={18} />
-                    </button>
+                    <div className={styles.rowActions}>
+                      <button
+                        type="button"
+                        className={cx(ui.iconButton, styles.rowEdit)}
+                        onClick={() => onEditListing?.(listing)}
+                        aria-label={`Edit ${listing.name}`}
+                      >
+                        <EditIcon size={18} />
+                      </button>
+                      {onToggleListingStatus && (
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnSoft)}
+                          onClick={() => onToggleListingStatus(listing)}
+                          aria-label={`${listing.status === 'archived' ? 'Publish' : 'Archive'} ${listing.name}`}
+                        >
+                          {listing.status === 'archived' ? 'Publish' : 'Archive'}
+                        </button>
+                      )}
+                      {onDeleteListing && (
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger)}
+                          onClick={() => onDeleteListing(listing)}
+                          aria-label={`Delete ${listing.name}`}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   )}
                 />
               ))}
@@ -180,36 +317,79 @@ export default function Profile({
             </Section>
           ) : (
             <>
-              <Section title="My reservation">
-                {reservation ? (
-                  <ListingRow
-                    listing={reservation.listing}
-                    chip={RESERVATION_CHIP[reservation.status]}
-                    action={onOpenListing && (
-                      <button
-                        type="button"
-                        className={cx(ui.btn, ui.btnSmall, ui.btnSoft)}
-                        onClick={() => onOpenListing(reservation.listing)}
-                      >
-                        View post
-                      </button>
-                    )}
-                  />
-                ) : (
+              <Section title="My reservations">
+                {reservationsError && <p className={ui.fieldError} role="alert">{reservationsError}</p>}
+                {reservations.length === 0 && (
                   <p className={styles.muted}>No reservation yet. Open a boarding house post and tap Reserve.</p>
                 )}
+                {reservations.map((r) => {
+                  const chip = RESERVATION_CHIP[r.status];
+                  const actions = (
+                    <div className={styles.rowActions}>
+                      {r.post && onOpenListing && (
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnSoft)}
+                          onClick={() => onOpenListing(r.post)}
+                          aria-label={`View ${r.listing.name}`}
+                        >
+                          View post
+                        </button>
+                      )}
+                      {(r.status === 'pending' || r.status === 'approved') && onCancelReservation && (
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger)}
+                          onClick={() => onCancelReservation(r)}
+                          aria-label={`Cancel your reservation at ${r.listing.name}`}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  );
+                  return (
+                    <div key={r.id} className={styles.myReview}>
+                      {r.post ? (
+                        <ListingRow listing={r.post} chip={chip} action={actions} />
+                      ) : (
+                        <>
+                          <p className={styles.listingName}>
+                            {r.listing.name} <span className={cx(ui.chip, chip.className, styles.smallChip)}>{chip.label}</span>
+                          </p>
+                          {actions}
+                        </>
+                      )}
+                      <p className={styles.listingMeta}>Move in {formatDate(r.moveInDate)}</p>
+                    </div>
+                  );
+                })}
               </Section>
 
               <Section title="My reviews">
+                {reviewsError && <p className={ui.fieldError} role="alert">{reviewsError}</p>}
                 {myReviews.length === 0 ? (
                   <p className={styles.muted}>
                     You have not left a review yet. Open a boarding house post and tap Review to ask the owner for permission.
                   </p>
                 ) : (
-                  myReviews.map(({ listing, review }) => (
-                    <div key={`${listing.id}-${review.id}`} className={styles.myReview}>
-                      <p className={styles.listingName}>{listing.name} · {'★'.repeat(review.rating)}</p>
+                  myReviews.map((review) => (
+                    <div key={review.id} className={styles.myReview}>
+                      <p className={styles.listingName}>
+                        {review.listing.name} · <span aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}</span>
+                      </p>
                       <p className={styles.bio}>{review.text}</p>
+                      <p className={styles.listingMeta}>{review.when}</p>
+                      {onDeleteReview && (
+                        <button
+                          type="button"
+                          className={cx(ui.btn, ui.btnSmall, ui.btnOutlineDanger, styles.addButton)}
+                          onClick={() => onDeleteReview(review)}
+                          aria-label={`Delete your review of ${review.listing.name}`}
+                        >
+                          Delete review
+                        </button>
+                      )}
                     </div>
                   ))
                 )}
@@ -221,7 +401,7 @@ export default function Profile({
         <div className={styles.sideColumn}>
           {isOwner && (
             <section className={cx(ui.card, styles.stats)} aria-label="Stats">
-              <div className={styles.stat}><span className={styles.statValue}>{ownerListings.length}</span><span className={styles.statLabel}>Listings</span></div>
+              <div className={styles.stat}><span className={styles.statValue}>{stats?.listings ?? ownerListings.length}</span><span className={styles.statLabel}>Listings</span></div>
               <div className={styles.stat}><span className={styles.statValue}>{boarderCount}</span><span className={styles.statLabel}>Boarders</span></div>
               <div className={styles.stat}><span className={cx(styles.statValue, styles.statRed)}>{rating ? rating.toFixed(1) : '–'}</span><span className={styles.statLabel}>Rating</span></div>
             </section>
@@ -236,21 +416,34 @@ export default function Profile({
           </Section>
 
           <Section title="Socials" onEdit={onEditProfile}>
-            {socials.map(({ key, label }) => (
-              <InfoRow
-                key={key}
-                icon={LinkIcon}
-                label={label}
-                value={profile[key] || `Add your ${label}${key === 'messenger' ? ' link' : ''}`}
-                action={profile[key] ? (
-                  <span className={cx(ui.chip, ui.chipSoftGreen, styles.smallChip)}>Connected</span>
-                ) : (
-                  <button type="button" className={cx(ui.chip, styles.addChip)} onClick={onEditProfile}>
-                    Add<span className={ui.visuallyHidden}> {label}</span>
-                  </button>
-                )}
-              />
-            ))}
+            {socials.map(({ key, label }) => {
+              const href = socialHref(key, profile[key]);
+              return (
+                <InfoRow
+                  key={key}
+                  icon={LinkIcon}
+                  label={label}
+                  value={href ? (
+                    <a
+                      className={styles.socialLink}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${name} on ${label}: ${socialDisplay(href)} (opens in a new tab)`}
+                    >
+                      {socialDisplay(href)}
+                    </a>
+                  ) : `Add your ${label}${key === 'messenger' ? ' link' : ''}`}
+                  action={href ? (
+                    <span className={cx(ui.chip, ui.chipSoftGreen, styles.smallChip)}>Connected</span>
+                  ) : (
+                    <button type="button" className={cx(ui.chip, styles.addChip)} onClick={onEditProfile}>
+                      Add<span className={ui.visuallyHidden}> {label}</span>
+                    </button>
+                  )}
+                />
+              );
+            })}
           </Section>
 
           {isOwner ? (

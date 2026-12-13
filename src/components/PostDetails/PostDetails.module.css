@@ -590,3 +590,41 @@
   .hostMessage { width: 100%; justify-content: center; }
   .thumbs { grid-auto-columns: calc((100% - 2 * 12px) / 3); }
 }
+
+/* The owner's profile picture and social links (from their Edit profile). */
+.hostPhoto { object-fit: cover; padding: 0; }
+.hostLinks:not(:empty) { margin-top: 10px; }
+
+/* Reservation form (opened by the Reserve button) */
+.reserveForm { display: flex; flex-direction: column; gap: 10px; }
+
+.reserveField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reserveField input,
+.reserveField textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.reserveError { margin: 0; font-size: 14px; color: #b91c1c; }
+
+.reserveCancel {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}

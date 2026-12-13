@@ -75,6 +75,7 @@
 }
 
 .navLink {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -169,4 +170,40 @@
 @media (max-width: 640px) {
   .navLink { padding: 10px 14px; }
   .accountText { display: none; }
+}
+
+/* Profile picture in the account badge (same size and circle as the letter badge). */
+.avatarPhoto {
+  padding: 0;
+  object-fit: cover;
+  background: var(--white, #fff);
+}
+
+/* Unread messages: a red pill on the corner of the Messages tab. */
+.badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border: 2px solid var(--white);
+  border-radius: 99px;
+  background: var(--red-500);
+  color: var(--white);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

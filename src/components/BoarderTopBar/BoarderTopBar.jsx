@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import styles from './BoarderTopBar.module.css';
+import { badgeText, useUnreadMessages } from '../../notifications/UnreadMessages';
 import { HomeIcon, MessageIcon, PlusSquareIcon, UserIcon } from '../BoarderHome/icons';
 
 const FALLBACK_NAMES = { boarder: 'Boarder', owner: 'Owner' };
@@ -30,10 +32,30 @@ const NAV_ITEMS = {
   ],
 };
 
+/* The account badge: the profile picture when there is one, otherwise the first letter of the name.
+   A picture that fails to load (deleted, offline) falls back to the letter too. */
+function AccountAvatar({ photo, displayName, isOwner }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  const className = `${styles.avatar} ${isOwner ? styles.avatarOwner : ''}`;
+  if (photo && failedSrc !== photo) {
+    return (
+      <img
+        key={photo}
+        className={`${className} ${styles.avatarPhoto}`}
+        src={photo}
+        alt=""
+        onError={() => setFailedSrc(photo)}
+      />
+    );
+  }
+  return <span className={className} aria-hidden="true">{displayName.charAt(0).toUpperCase()}</span>;
+}
+
 export default function BoarderTopBar({
   role = 'boarder',
   email,
   name,
+  photo,
   subtitle = SUBTITLES[role],
   active = 'home',
   onHome,
@@ -45,6 +67,7 @@ export default function BoarderTopBar({
   const displayName = displayNameFor({ name, email, role });
   const handlers = { home: onHome, post: onPost, messages: onOpenMessages, profile: onOpenProfile };
   const isOwner = role === 'owner';
+  const { count: unreadCount } = useUnreadMessages();
 
   return (
     <header className={styles.topBar}>
@@ -68,6 +91,12 @@ export default function BoarderTopBar({
               onClick={() => handlers[key]?.()}
             >
               <NavIcon /> {label}
+              {key === 'messages' && unreadCount > 0 && (
+                <span className={styles.badge}>
+                  <span aria-hidden="true">{badgeText(unreadCount)}</span>
+                  <span className={styles.srOnly}> ({unreadCount} unread)</span>
+                </span>
+              )}
             </button>
           );
         })}
@@ -77,9 +106,7 @@ export default function BoarderTopBar({
         <button type="button" className={`${styles.logout} ${isOwner ? styles.logoutOwner : ''}`} onClick={onLogout}>
           LOG OUT
         </button>
-        <span className={`${styles.avatar} ${isOwner ? styles.avatarOwner : ''}`} aria-hidden="true">
-          {displayName.charAt(0).toUpperCase()}
-        </span>
+        <AccountAvatar photo={photo} displayName={displayName} isOwner={isOwner} />
         <span className={styles.accountText}>
           <span className={styles.accountName}>{displayName}</span>
           <span className={styles.accountRole}>{subtitle}</span>

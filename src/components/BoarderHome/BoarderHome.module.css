@@ -356,6 +356,17 @@
   cursor: pointer;
 }
 
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+
+.emptyButton:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
 /* ---------- Footer ---------- */
 
 .footer {

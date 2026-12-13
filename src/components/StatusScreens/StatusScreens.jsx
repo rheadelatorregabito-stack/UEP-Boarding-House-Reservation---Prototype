@@ -2,7 +2,7 @@ import StatusScreen, { MessageCard, ProgressSteps, SummaryCard, statusStyles as 
 import ListingPhoto from '../shared/ListingPhoto';
 import { Avatar, Stars, cx, ui } from '../shared/ui';
 import {
-  BackIcon, CheckIcon, ClockIcon, CloseIcon, EditIcon, HomeIcon, MessageIcon, ShieldIcon, StarIcon,
+  BackIcon, CheckIcon, ClockIcon, EditIcon, HomeIcon, MessageIcon, ShieldIcon, StarIcon,
 } from '../BoarderHome/icons';
 import { GENDER_LABELS, ROOM_LABELS, formatPrice } from '../BoarderHome/listings';
 
@@ -36,9 +36,9 @@ export function ReservationSent({ session, nav, listing, onMessageOwner, onBackH
   );
 }
 
-/* The two "(preview)" buttons simulate the owner's answer. */
-
-export function ReviewRequestSent({ session, nav, listing, onBackToPost, onPreviewAccepted, onPreviewDeclined }) {
+/* Shown after a student asks to review a listing. The owner answers from their Profile (Review requests);
+   the student sees the answer on the listing's Reviews page. */
+export function ReviewRequestSent({ session, nav, listing, onBackToPost, onSeeReviews }) {
   return (
     <StatusScreen
       session={session}
@@ -47,8 +47,7 @@ export function ReviewRequestSent({ session, nav, listing, onBackToPost, onPrevi
       title="Review request sent"
       actions={[
         { label: 'Back to post', icon: BackIcon, onClick: onBackToPost },
-        { label: 'Owner accepted (preview)', icon: CheckIcon, variant: 'outlineGreen', onClick: onPreviewAccepted },
-        { label: 'Owner declined (preview)', icon: CloseIcon, variant: 'outlineDanger', onClick: onPreviewDeclined },
+        { label: 'See reviews', icon: StarIcon, variant: 'outline', onClick: onSeeReviews },
       ]}
     >
       <MessageCard
@@ -61,27 +60,6 @@ export function ReviewRequestSent({ session, nav, listing, onBackToPost, onPrevi
           { title: 'Owner reviewing', detail: 'Waiting for reply', icon: ClockIcon, tone: 'current' },
           { title: 'Write review', detail: 'Unlocks after accept', icon: StarIcon, tone: 'pending' },
         ]}
-      />
-    </StatusScreen>
-  );
-}
-
-export function ReviewRequestDeclined({ session, nav, listing, onBackToPost, onMessageOwner }) {
-  return (
-    <StatusScreen
-      session={session}
-      nav={nav}
-      tone="declined"
-      title="Review request declined"
-      actions={[
-        { label: 'Back to post', icon: BackIcon, onClick: onBackToPost },
-        { label: 'Message owner', icon: MessageIcon, variant: 'yellow', onClick: () => onMessageOwner?.(listing) },
-      ]}
-    >
-      <MessageCard
-        tone="gray"
-        title={`${listing.owner} can’t accept your review request right now.`}
-        text="You can still read all reviews and message the owner if you have questions."
       />
     </StatusScreen>
   );

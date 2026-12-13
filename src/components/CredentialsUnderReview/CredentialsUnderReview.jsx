@@ -40,7 +40,13 @@ const STEPS = [
   { status: 'pending', icon: <ShieldIcon />, title: 'Approved',              detail: 'Start posting' },
 ];
 
-export default function CredentialsUnderReview({ onContinue }) {
+export default function CredentialsUnderReview({ onContinue, approved = false }) {
+  const steps = STEPS.map((step) => {
+    if (!approved) return step;
+    if (step.status === 'current') return { ...step, status: 'done', icon: <CheckIcon />, detail: 'Your documents were checked' };
+    return { ...step, status: 'done', icon: <CheckIcon />, detail: 'You can now post your boarding house' };
+  });
+
   return (
     <main className={styles.screen}>
       <div className={styles.illustration} aria-hidden="true">
@@ -53,18 +59,21 @@ export default function CredentialsUnderReview({ onContinue }) {
         <span className={`${styles.dot} ${styles.dotBlue}`} />
       </div>
 
-      <h1 className={styles.title}>Credentials sent!</h1>
+      <h1 className={styles.title}>{approved ? 'Credentials approved!' : 'Credentials sent!'}</h1>
 
       <section className={styles.notice}>
-        <h2 className={styles.noticeTitle}>This may take a while reviewing your credentials.</h2>
+        <h2 className={styles.noticeTitle}>
+          {approved ? 'Your owner account is approved.' : 'This may take a while reviewing your credentials.'}
+        </h2>
         <p className={styles.noticeText}>
-          Our team is checking your documents. We will notify you as soon as your owner account
-          is approved.
+          {approved
+            ? 'You can now upload pictures and post your boarding house.'
+            : 'Our team is checking your documents. You can browse for now, but you can post your boarding house and upload its pictures only after your account is approved.'}
         </p>
       </section>
 
       <ol className={styles.steps} aria-label="Review progress">
-        {STEPS.map(({ status, icon, title, detail }) => (
+        {steps.map(({ status, icon, title, detail }) => (
           <li
             key={title}
             className={styles.step}
