@@ -69,6 +69,9 @@ export async function adminLogout() {
 // status: 'pending' | 'approved' | 'rejected' | 'none' | 'all'. Returns { owners, counts }.
 export const listOwners = (status = 'all') => adminRequest(`/owners?status=${encodeURIComponent(status)}`);
 
+// How many owners are waiting for a decision (polled for the tab badge).
+export const getPendingCount = async () => (await adminRequest('/pending-count')).pendingCount;
+
 /* A credential photo needs the admin token, so it is downloaded and shown from a temporary blob URL
    (call URL.revokeObjectURL when done). */
 export async function credentialPhotoUrl(ownerId, type) {

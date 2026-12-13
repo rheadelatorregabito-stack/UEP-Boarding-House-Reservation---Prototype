@@ -44,11 +44,18 @@ const adminLimiter = limiter({
   limit: 300, message: `Too many admin requests. ${tryAgain}`,
 });
 
+// The pending-credentials badge asks every 4 seconds (225 per open tab per window), so it has its own limit
+// instead of using up adminLimiter's.
+const adminPollLimiter = limiter({
+  limit: 1200, message: `Too many admin requests. ${tryAgain}`,
+});
+
 // ... and 5 failed admin log-ins per IP (stricter than owners and students).
 const adminLoginLimiter = limiter({
   limit: 5, countOnly401: true, skipSuccessfulRequests: true, message: `Too many failed admin log-in attempts. ${tryAgain}`,
 });
 
 module.exports = {
-  loginLimiter, forgotPasswordLimiter, resetCodeLimiter, passwordChangeLimiter, adminLimiter, adminLoginLimiter,
+  loginLimiter, forgotPasswordLimiter, resetCodeLimiter, passwordChangeLimiter, adminLimiter, adminPollLimiter,
+  adminLoginLimiter,
 };

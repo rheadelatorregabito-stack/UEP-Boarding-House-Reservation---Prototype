@@ -39,7 +39,7 @@ const REASON_MAX = 500;
 
 /* Owner credential review: filter owners by status, look at both documents, approve, or reject with a
    reason the owner will see. The filter is kept in the URL (?status=), so a refresh keeps it. */
-export default function CredentialReview({ onApiError, onPendingCount }) {
+export default function CredentialReview({ onApiError, onPendingCount, onOwnerDecided, refreshKey = 0 }) {
   const [params, setParams] = useSearchParams();
   const filter = FILTERS.some((f) => f.value === params.get('status')) ? params.get('status') : 'pending';
   const [data, setData] = useState(null); // { owners, counts }
@@ -59,11 +59,12 @@ export default function CredentialReview({ onApiError, onPendingCount }) {
       })
       .catch((err) => { if (live && !onApiError(err)) setError(err.message); });
     return () => { live = false; };
-  }, [filter, reloadKey, onApiError, onPendingCount]);
+  }, [filter, reloadKey, refreshKey, onApiError, onPendingCount]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   const decided = (owner, decision) => {
+    if (owner.credentialsStatus === 'pending') onOwnerDecided?.(); // the tab badge drops at once
     setMessage(decision === 'approved'
       ? `${owner.fullName} was approved. Their listings can now appear in the feed.`
       : `${owner.fullName} was rejected. They will see your reason and can send new photos.`);
@@ -162,7 +163,8 @@ function OwnerCard({ owner, onApiError, onDecided, onView }) {
       {hasDocuments ? (
         <div className={styles.photos}>
           {DOCUMENTS.map((doc) => (
-            <CredentialPhoto key={doc.type} owner={owner} doc={doc}
+            // A new upload from the same owner gets a new key, so its photo is downloaded again.
+            <CredentialPhoto key={`${doc.type}-${owner.submittedAt}`} owner={owner} doc={doc}
               info={owner.documents.find((d) => d.documentType === doc.type)} onView={onView} onApiError={onApiError} />
           ))}
         </div>

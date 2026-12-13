@@ -82,6 +82,18 @@ export async function listOwners(status = 'all') {
   return guard() || { owners: status === 'all' ? [...owners] : owners.filter((o) => o.credentialsStatus === status), counts: ownerCounts() };
 }
 
+export async function getPendingCount() {
+  return guard() || ownerCounts().pending;
+}
+
+// Test helper: an owner sends their documents, so they are waiting for review.
+export const __submitCredentials = (ownerId) => {
+  const owner = owners.find((o) => o.id === ownerId);
+  owner.credentialsStatus = 'pending';
+  owner.documents = docs('pending');
+  owner.submittedAt = new Date();
+};
+
 export async function credentialPhotoUrl(ownerId) {
   if (!signedIn()) return expired();
   return ownerId === 1 ? fail(404, 'No photo file.') : PHOTO; // sample owners have no photo files

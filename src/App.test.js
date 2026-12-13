@@ -7,7 +7,7 @@ import { __resetFakeListings } from './api/listings';
 import { __resetFakeReviews } from './api/reviews';
 import { __resetFakeReservations } from './api/reservations';
 import { __receive, __resetFakeMessages } from './api/messages';
-import { __acceptSavedAdminToken, __expireAdminSessions, __resetFakeAdmin } from './api/admin';
+import { __acceptSavedAdminToken, __expireAdminSessions, __resetFakeAdmin, __submitCredentials } from './api/admin';
 import { __resetFakeProfiles } from './api/profile';
 
 // Accounts and listings live in the MySQL database; the tests use the in-memory fakes in api/__mocks__.
@@ -762,6 +762,36 @@ test('an owner or student session does not open the admin console', async () => 
   cleanup();
   renderApp('/admin'); // the owner is still signed in (saved session) but is asked for an admin sign-in
   expect(await screen.findByRole('heading', { name: 'Admin sign in' })).toBeInTheDocument();
+});
+
+test('the credentials tab counts waiting owners live and announces new ones on other tabs', async () => {
+  const badge = () => adminTabs().getByRole('link', { name: /owner credentials/i });
+  renderApp('/admin/stats');
+  await adminSignIn();
+  await screen.findByRole('navigation', { name: 'Admin sections' });
+  expect(await adminTabs().findByLabelText('1 waiting')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument(); // no notice on sign-in
+
+  __submitCredentials(4);
+  window.dispatchEvent(new Event('focus')); // coming back to the window asks at once
+  expect(await adminTabs().findByLabelText('2 waiting')).toBeInTheDocument();
+  expect(await screen.findByText('2 owners are waiting for review')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+  expect(await screen.findByRole('heading', { name: 'Ben Ortiz' })).toBeInTheDocument();
+  expect(screen.queryByText('2 owners are waiting for review')).not.toBeInTheDocument();
+
+  // Deciding lowers the number at once.
+  fireEvent.click(screen.getByRole('button', { name: 'Approve Ben Ortiz' }));
+  await waitFor(() => expect(badge()).toHaveTextContent('1'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve Pedro Cruz' }));
+  await waitFor(() => expect(adminTabs().queryByLabelText(/waiting/)).not.toBeInTheDocument());
+
+  // A submission that arrives while the list is open appears without a reload (and without a notice).
+  __submitCredentials(3);
+  window.dispatchEvent(new Event('focus'));
+  expect(await screen.findByRole('heading', { name: 'Rosa Lim' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
 });
 
 /* ---------- owner approval unlocks the owner screens ---------- */

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import * as adminApi from '../../api/admin';
 import LoadingScreen from '../shared/LoadingScreen';
 import { BackIcon, HomeIcon, LockIcon, MailIcon, ShieldIcon, StarIcon } from '../BoarderHome/icons';
 import CredentialReview from './CredentialReview';
 import ListingsModeration from './ListingsModeration';
 import SystemStats from './SystemStats';
+import usePendingCredentials from './usePendingCredentials';
 import bar from '../BoarderTopBar/BoarderTopBar.module.css';
 import styles from './Admin.module.css';
 
@@ -16,7 +17,6 @@ export default function AdminApp() {
   const [admin, setAdmin] = useState(null);
   const [checking, setChecking] = useState(true);
   const [notice, setNotice] = useState('');
-  const [pendingCount, setPendingCount] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -37,10 +37,13 @@ export default function AdminApp() {
     return false;
   }, []);
 
+  const {
+    count: pendingCount, arrivals, setKnown: setPendingCount, decided,
+  } = usePendingCredentials(Boolean(admin), onApiError);
+
   const logout = async () => {
     await adminApi.adminLogout();
     setAdmin(null);
-    setPendingCount(null);
     setNotice('You signed out of the admin area.');
   };
 
@@ -73,7 +76,9 @@ export default function AdminApp() {
             <NavLink key={to} to={to}
               className={({ isActive }) => `${bar.navLink} ${styles.navLink} ${isActive ? bar.navLinkActive : ''}`}>
               <Icon size={20} /> {label}
-              {badge > 0 && <span className={bar.badge} aria-label={`${badge} waiting`}>{badge > 9 ? '9+' : badge}</span>}
+              {badge > 0 && (
+                <span className={`${bar.badge} ${styles.countBadge}`} aria-label={`${badge} waiting`}>{badge > 9 ? '9+' : badge}</span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -93,12 +98,49 @@ export default function AdminApp() {
           {/* Absolute paths: inside /admin/* a relative link resolves against the current address, so
               "listings" from /admin/stats would become /admin/stats/listings (and the catch-all would loop). */}
           <Route index element={<Navigate to="/admin/credentials" replace />} />
-          <Route path="credentials" element={<CredentialReview onApiError={onApiError} onPendingCount={setPendingCount} />} />
+          <Route path="credentials" element={<CredentialReview onApiError={onApiError} onPendingCount={setPendingCount}
+              onOwnerDecided={decided} refreshKey={arrivals} />} />
           <Route path="listings" element={<ListingsModeration onApiError={onApiError} />} />
           <Route path="stats" element={<SystemStats onApiError={onApiError} />} />
           <Route path="*" element={<Navigate to="/admin/credentials" replace />} />
         </Routes>
       </main>
+
+      <NewSubmissionToast arrivals={arrivals} count={pendingCount} />
+    </div>
+  );
+}
+
+const TOAST_MS = 6000;
+
+/* A small notice when new credentials arrive while the admin is on another tab. On the credentials tab the
+   list itself updates, so there is nothing to announce. */
+function NewSubmissionToast({ arrivals, count }) {
+  const onCredentials = useLocation().pathname.startsWith('/admin/credentials');
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const onCredentialsNow = useRef(onCredentials);
+  onCredentialsNow.current = onCredentials;
+
+  useEffect(() => {
+    if (!arrivals || onCredentialsNow.current) return undefined;
+    setOpen(true);
+    const timer = setTimeout(() => setOpen(false), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [arrivals]);
+
+  useEffect(() => { if (onCredentials) setOpen(false); }, [onCredentials]);
+
+  return (
+    // The live region stays in the page, so screen readers announce what appears in it.
+    <div className={styles.toastRegion} role="status">
+      {open && !onCredentials && count > 0 && (
+        <div className={styles.popup}>
+          <span>{count === 1 ? 'New owner credentials to review' : `${count} owners are waiting for review`}</span>
+          <button type="button" className={styles.popupOpen} onClick={() => navigate('/admin/credentials')}>Review</button>
+          <button type="button" className={styles.popupClose} onClick={() => setOpen(false)} aria-label="Dismiss notification">×</button>
+        </div>
+      )}
     </div>
   );
 }

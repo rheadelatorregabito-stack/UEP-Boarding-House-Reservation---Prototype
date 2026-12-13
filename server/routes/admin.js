@@ -3,7 +3,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { db } = require('../db');
 const { requireAdmin } = require('../middleware/auth');
-const { adminLimiter, adminLoginLimiter } = require('../middleware/rateLimit');
+const { adminLimiter, adminLoginLimiter, adminPollLimiter } = require('../middleware/rateLimit');
 const { httpError, route } = require('../utils/http');
 const { DOCUMENTS, sendCredentialFile, statusOf } = require('../utils/credentials');
 
@@ -49,6 +49,18 @@ async function inTransaction(fn) {
     conn.release();
   }
 }
+
+/* How many owners are waiting for a decision, for the badge on the admin's "Owner credentials" tab. Same
+   meaning as 'pending' in statusOf (utils/credentials.js): both documents sent, none rejected, not all
+   approved. Declared before adminLimiter because it is polled (it has its own limit). */
+router.get('/pending-count', adminPollLimiter, requireAdmin, route(async (req, res) => {
+  const [rows] = await db().query(
+    `SELECT COUNT(*) AS pending FROM (
+       SELECT owner_id FROM owner_credentials GROUP BY owner_id
+       HAVING COUNT(*) >= ? AND SUM(status = 'rejected') = 0 AND SUM(status = 'approved') < COUNT(*)
+     ) waiting`, [DOCUMENT_TYPES.length]);
+  res.json({ pendingCount: Number(rows[0].pending) });
+}));
 
 router.use(adminLimiter);
 
