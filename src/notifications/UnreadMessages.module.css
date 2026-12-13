@@ -1,0 +1,49 @@
+/* "New message" notice, bottom right (full width on phones). It doesn't take focus or block the page. */
+.region {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 12px 12px 18px;
+  border-radius: 14px;
+  background: #0b1b4d;
+  color: #fff;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(13, 26, 77, 0.3);
+}
+
+.open,
+.close {
+  border: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.open {
+  padding: 6px 14px;
+  border-radius: 99px;
+  background: #ffc72c;
+  color: #0a0a0a;
+  font-weight: 700;
+}
+
+.close {
+  background: transparent;
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+}
+
+@media (max-width: 640px) {
+  .region { left: 16px; }
+  .toast { justify-content: space-between; }
+}
