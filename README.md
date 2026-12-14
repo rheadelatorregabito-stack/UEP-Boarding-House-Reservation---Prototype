@@ -70,7 +70,7 @@ Messages the helper can't answer (e.g. "Hi po!") get no auto-reply, so the owner
 | MediaDevices and Canvas APIs | browser APIs | Device camera capture on the Send Credentials screen. |
 | Jest and React Testing Library | Jest 27.5.1, RTL 16.3.3 | Automated tests of the login and messaging flows. |
 
-Navigation between screens is handled with React state in `App.js` (a `screen` value), so no routing library is needed.
+Navigation between screens uses [React Router](https://reactrouter.com/) (`react-router-dom`): each screen has its own URL, such as `/boarder-login` or `/listings/:id`. `src/Root.js` separates the `/admin` console from the student and owner app, and the routes for that app are in `src/App.js`.
 
 ---
 
@@ -149,7 +149,14 @@ Every decision is recorded in `credential_reviews` (admin, decision, reason, tim
 6. **Owner verification:** register a new owner, photograph the Valid ID and then the Business Permit, and send them. The dashboard opens only after that. Open phpMyAdmin to see the new rows in `owners` and `owner_credentials`, and the photos in `server/uploads/`.
 7. **Forgot password:** on the boarder or owner login, click **Forgot password?**, enter the registered email, copy the 6-digit code that the **server terminal** prints (`[password reset] … code 123456`), and set a new password. The code expires after 10 minutes and allows 5 wrong tries. The old password and every open session stop working.
 
-**To reset the demo data:** open the browser DevTools → Application → Local Storage and delete the `boardease:v1:*` keys, then refresh.
+**To reset the demo data:** the data is in the MySQL `boardease` database. **This permanently deletes every account, listing, reservation, review and message in it.**
+
+1. Stop the server.
+2. In phpMyAdmin, drop the `boardease` database.
+3. To remove the old uploaded photos too, delete the `server/uploads/` folder.
+4. Start the server again (`npm run dev`). It recreates the database from `database/schema.sql`, loads the sample data from `database/seed.sql` and creates the admin account.
+
+Importing the two SQL files over an existing database does not reset it.
 
 ---
 
@@ -313,9 +320,14 @@ npm test
 
 ---
 
-## Developer
+## Developers
 
-- **Name:** Rhea D. Gabito
+| Name | Role |
+|---|---|
+| Gabito, Rhea D. | Backend & Database |
+| Arce, Rowecker Brent | Frontend |
+| Espelimbergo, Jerica Mae | Frontend, UI/UX & Documentation |
+
 - **Course / Section:** BSIT-3E
 - **University:** University of Eastern Philippines
 
