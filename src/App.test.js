@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import Root from './Root';
 import { __lastResetCode as lastOwnerCode, __resetFakeServer, __setOwnerCredentials } from './api/owners';
 import { __lastResetCode as lastBoarderCode, __resetFakeBoarders } from './api/boarders';
@@ -1032,4 +1032,21 @@ describe('unread messages badge', () => {
     expect(activeChat().getByText('See you Saturday.')).toBeInTheDocument();
     await waitFor(() => expect(messagesTab()).not.toHaveTextContent('unread'));
   });
+});
+
+test('the Back button cannot reopen a log-in screen while signed in', async () => {
+  let back;
+  function BackButton() {
+    const navigate = useNavigate();
+    back = () => act(() => { navigate(-1); });
+    return null;
+  }
+  render(<MemoryRouter initialEntries={['/']}><Root /><BackButton /></MemoryRouter>);
+  await logIn('owner', 'lourdes.cabal@email.com');
+
+  await back();
+
+  expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
+  expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem('boardease:session')).role).toBe('owner');
 });

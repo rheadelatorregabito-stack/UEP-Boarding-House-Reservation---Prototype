@@ -13,7 +13,10 @@
    - When the server answers 401 to a request made with the current session's token (expired or deleted
      session), the token is cleared and the handler registered with onUnauthorized() runs, so the app can
      send the user back to the start screen. A 401 from the login form itself (wrong password) carries no
-     token, so it only shows its error message. */
+     token, so it only shows its error message.
+   - Each tab remembers its own session. If another tab logs in or out, the saved session no longer matches:
+     watchSession() reloads this tab, and requests that need the session are refused until it does, so a tab
+     never sends, or clears, another tab's token. */
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
@@ -46,8 +49,10 @@ function readStoredSession() {
 }
 
 // Only the token and which account type it belongs to are stored; account details come from GET /api/:role/me.
-let memorySession = null; // used when localStorage is unavailable (disabled or private mode)
+// The session this tab's screens belong to (also the only copy when localStorage is disabled or private).
+let tabSession = readStoredSession();
 let unauthorizedHandler = null;
+let changedHandler = null;
 
 function storageWorks() {
   try {
@@ -60,21 +65,45 @@ function storageWorks() {
 
 /* The saved session ({ role: 'owner' | 'boarder', token }) or null. localStorage is the source of truth,
    so a log-out in another tab, or clearing storage, is seen here too. */
-export const getSession = () => (storageWorks() ? readStoredSession() : memorySession);
+export const getSession = () => (storageWorks() ? readStoredSession() : tabSession);
+
+/* This tab's own session, which differs from getSession() after another tab has logged in or out. */
+export const getTabSession = () => tabSession;
+
+const changedElsewhere = () => (getSession()?.token ?? null) !== (tabSession?.token ?? null);
+
+/* Call `onChange` (by default: reload the page) when another tab changes the saved session. Returns a
+   function that stops watching. */
+export function watchSession(onChange = () => window.location.reload()) {
+  changedHandler = onChange;
+  const onStorage = (event) => {
+    // key is null when the other tab cleared all of localStorage.
+    if ((event.key === SESSION_KEY || event.key === null) && changedElsewhere()) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    if (changedHandler === onChange) changedHandler = null;
+  };
+}
 
 /* Remember the account that just logged in: `role` is 'owner' or 'boarder'. */
 export function setSession({ role, token }) {
-  memorySession = { role, token };
+  tabSession = { role, token };
   try {
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(memorySession));
+    window.localStorage.setItem(SESSION_KEY, JSON.stringify(tabSession));
   } catch {
     // Storage can be disabled or full; the session still works until the page is closed.
   }
 }
 
+/* Forget this tab's session. A different session saved since by another tab is left alone. */
 export function clearSession() {
-  memorySession = null;
+  const own = tabSession?.token;
+  tabSession = null;
   try {
+    const stored = readStoredSession();
+    if (stored && stored.token !== own) return;
     window.localStorage.removeItem(SESSION_KEY);
   } catch {
     // Nothing to clear.
@@ -93,13 +122,24 @@ export function onUnauthorized(handler) {
    method   'GET' (default), 'POST', 'PUT', 'PATCH' or 'DELETE'
    token    send this token as "Authorization: Bearer <token>"
    auth     true = send the current session's token (when `token` isn't given)
+   role     'owner' | 'boarder': with auth, refuse unless the session is of this account type
    json     a value to send as JSON
    body     a FormData (file uploads) or other raw body, when `json` isn't given
    headers  extra headers */
 export async function request(path, {
-  method = 'GET', token, auth = false, json, body, headers: extraHeaders = {},
+  method = 'GET', token, auth = false, role, json, body, headers: extraHeaders = {},
 } = {}) {
-  const authToken = token ?? (auth ? getSession()?.token : undefined);
+  let authToken = token;
+  if (token === undefined && auth) {
+    if (changedElsewhere()) {
+      changedHandler?.();
+      throw apiError('Your log-in changed in another tab. Reload this page.', 409);
+    }
+    if (role && tabSession && tabSession.role !== role) {
+      throw apiError('You are logged in with a different account type.', 403);
+    }
+    authToken = tabSession?.token;
+  }
   const headers = { ...extraHeaders };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   if (json !== undefined) headers['Content-Type'] = 'application/json';
@@ -117,7 +157,8 @@ export async function request(path, {
 
   const data = await response.json().catch(() => null);
 
-  if (response.status === 401 && authToken && authToken === getSession()?.token) {
+  // Only a rejection of this tab's current token ends the session; a late 401 for an older one changes nothing.
+  if (response.status === 401 && authToken && authToken === tabSession?.token) {
     const message = data?.error || 'Your session has expired. Please log in again.';
     clearSession();
     unauthorizedHandler?.(message);

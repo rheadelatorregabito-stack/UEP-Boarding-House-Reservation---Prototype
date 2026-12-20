@@ -36,7 +36,7 @@ import * as reservationsApi from './api/reservations';
 import * as messagesApi from './api/messages';
 import * as profileApi from './api/profile';
 import {
-  clearSession, getSession, onUnauthorized, setSession,
+  clearSession, getSession, getTabSession, onUnauthorized, setSession, watchSession,
 } from './api/client';
 import LoadingScreen from './components/shared/LoadingScreen';
 import UnreadMessagesProvider from './notifications/UnreadMessages';
@@ -67,6 +67,16 @@ const SIGNED_OUT_PATHS = ['/', '/boarder-login', '/boarder-register', '/owner-lo
    Sessions live in memory, so a refresh or a stale back/forward entry lands on a safe screen. */
 function Guard({ allowed, redirectTo }) {
   return allowed ? <Outlet /> : <Navigate to={redirectTo} replace />;
+}
+
+/* Revoke and forget the session this tab holds, if any, before another one replaces it or on log-out.
+   The server call is not waited for, and its errors (e.g. already expired) are ignored. */
+function endPreviousSession() {
+  const previous = getTabSession();
+  if (!previous) return;
+  clearSession(); // first, so the log-out call's own 401 changes nothing
+  if (previous.role === 'owner') ownerApi.logoutOwner(previous.token);
+  else if (previous.role === 'boarder') boarderApi.logoutBoarder(previous.token);
 }
 
 /* /listings/:id/reviews — the listing's reviews from GET /api/listings/:id/reviews. Actions (request,
@@ -196,6 +206,9 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+
+  // Another tab logged in or out: reload, so this tab shows the account that is actually saved.
+  useEffect(() => watchSession(), []);
 
   useEffect(() => {
     try {
@@ -410,15 +423,40 @@ function App() {
     refreshOwnerListings(); // approving takes a slot
   };
 
-  // React Router runs navigations as transitions. Ending a session in that same transition keeps the
-  // route guards from seeing the cleared session on the old screen and redirecting somewhere else first.
-  const leaveSession = (path) => startTransition(() => {
+  // The numbers on the owner's profile (loaded further down).
+  const [ownerStats, setOwnerStats] = useState(null);
+
+  // Drop everything that belongs to the logged-in account, so nothing carries over to the next one.
+  const resetSessionState = () => {
     setBoarder(null);
     setOwner(null);
+    setBoarderProfile(EMPTY_PROFILE);
+    setOwnerProfile(EMPTY_PROFILE);
+    setSignup(null);
     setSelectedId(null);
     setActiveThreadId(null);
     setMyListings([]);
     setDetails({});
+    setMyReservations([]);
+    setOwnerReservations([]);
+    setMyReviewRequests({});
+    setMyReviews(null);
+    setOwnerReviewRequests([]);
+    setMyConversations([]);
+    setOwnerStats(null);
+    setSavedListing(null);
+    setEditingListing(null);
+    setListingsError('');
+    setReservationsError('');
+    setReviewsError('');
+    setReviewRequestsError('');
+    setMessagesError('');
+  };
+
+  // React Router runs navigations as transitions. Ending a session in that same transition keeps the
+  // route guards from seeing the cleared session on the old screen and redirecting somewhere else first.
+  const leaveSession = (path) => startTransition(() => {
+    resetSessionState();
     navigate(path);
   });
 
@@ -429,9 +467,7 @@ function App() {
   useEffect(() => onUnauthorized(() => leaveSessionRef.current('/')), []);
 
   const logout = () => {
-    clearSession(); // first, so the logout call's own 401 (if the session already expired) changes nothing
-    if (owner?.token) ownerApi.logoutOwner(owner.token);
-    if (boarder?.token) boarderApi.logoutBoarder(boarder.token);
+    endPreviousSession();
     leaveSession('/');
   };
 
@@ -501,8 +537,7 @@ function App() {
     }
   };
 
-  // The numbers on the owner's profile, asked again when a listing or reservation changes.
-  const [ownerStats, setOwnerStats] = useState(null);
+  // The owner's numbers are asked again when a listing or reservation changes.
   const onOwnerProfile = pathname === '/owner-profile';
   useEffect(() => {
     if (!owner?.token) setOwnerStats(null);
@@ -520,7 +555,12 @@ function App() {
   const startOwnerSession = ({ token, owner: account, credentialsStatus, credentialsReason }, { restored = false } = {}) => {
     const { email, fullName: name, contactNumber: phone } = account;
     const needsCredentials = !CREDENTIAL_VIEW[credentialsStatus];
-    setSession({ role: 'owner', token });
+    // A restored session is already saved; a new log-in replaces whatever was there.
+    if (!restored) {
+      endPreviousSession();
+      resetSessionState();
+      setSession({ role: 'owner', token });
+    }
     setOwner({
       id: account.id, email, name, token, needsCredentials, credentials: CREDENTIAL_VIEW[credentialsStatus],
       credentialsReason: credentialsReason ?? null,
@@ -536,7 +576,11 @@ function App() {
   // Sign a student in from a login response, or from GET /api/boarders/me when a session is restored.
   const startBoarderSession = ({ token, boarder: account }, { restored = false } = {}) => {
     const name = account.fullName;
-    setSession({ role: 'boarder', token });
+    if (!restored) {
+      endPreviousSession();
+      resetSessionState();
+      setSession({ role: 'boarder', token });
+    }
     setBoarder({ email: account.email, name, token });
     // The saved profile (bio, school, social links, picture) comes with the account from the server.
     setBoarderProfile({
@@ -555,6 +599,7 @@ function App() {
   useEffect(() => {
     const saved = getSession();
     if (!saved) return undefined;
+    setSession(saved); // this tab now holds it, so a rejection below may clear it
     let cancelled = false;
     const fetchMe = { owner: ownerApi.getOwnerStatus, boarder: boarderApi.getBoarderMe }[saved.role];
     if (!fetchMe) {
@@ -584,7 +629,11 @@ function App() {
       startOwnerSession(await ownerApi.registerOwner({ email, fullName, contactNumber, password }));
       return;
     }
-    await boarderApi.registerBoarder({ email, fullName, contactNumber, password });
+    const created = await boarderApi.registerBoarder({ email, fullName, contactNumber, password });
+    // Students log in next, so end both any earlier session and the one registering opened.
+    if (created?.token) boarderApi.logoutBoarder(created.token);
+    endPreviousSession();
+    resetSessionState();
     setSignup({ role, email });
     navigate('/boarder-login');
   };
@@ -629,6 +678,10 @@ function App() {
     (r) => r.listingId === listingId && (r.status === 'pending' || r.status === 'approved'));
   const approvedBoarders = ownerReservations.filter((r) => r.status === 'approved');
 
+  // Where a signed-in user is sent instead of a log-in or register screen (e.g. with the Back button).
+  let signedInHome = '/boarder-home';
+  if (owner) signedInHome = owner.needsCredentials ? '/send-credentials' : '/owner-home';
+
   if (restoring) return <LoadingScreen message="Checking your log-in…" />;
 
   // The Messages badge and "new message" notice, for whoever can reach Messages.
@@ -651,6 +704,7 @@ function App() {
           )}
         />
 
+        <Route element={<Guard allowed={!signedIn} redirectTo={signedInHome} />}>
         <Route
           path="/boarder-login"
           element={(
@@ -704,6 +758,7 @@ function App() {
             />
           )}
         />
+        </Route>
 
         {/* Boarder screens need a logged-in boarder. */}
         <Route element={<Guard allowed={!!boarder} redirectTo="/" />}>
@@ -932,9 +987,8 @@ function App() {
                 rejectionReason={owner?.credentialsReason}
                 uploadCredentials={(documents) => ownerApi.uploadCredentials(owner.token, documents)}
                 onBack={() => {
-                  clearSession();
-                  ownerApi.logoutOwner(owner.token);
-                  startTransition(() => { setOwner(null); navigate('/owner-login'); });
+                  endPreviousSession();
+                  leaveSession('/owner-login');
                 }}
                 onSend={() => {
                   setOwner((o) => ({ ...o, needsCredentials: false, credentials: 'review', credentialsReason: null }));

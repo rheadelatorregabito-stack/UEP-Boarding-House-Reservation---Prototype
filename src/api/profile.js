@@ -34,6 +34,7 @@ export async function saveMyProfile(role, profile) {
   const data = await request(`${BASE[role]}/me/profile`, {
     method: 'PUT',
     auth: true,
+    role,
     json: {
       fullName: profile.name,
       contactNumber: profile.phone,
@@ -50,18 +51,18 @@ export async function saveMyProfile(role, profile) {
 export async function uploadMyAvatar(role, file) {
   const body = new FormData();
   body.append('photo', file);
-  const data = await request(`${BASE[role]}/me/avatar`, { method: 'POST', auth: true, body });
+  const data = await request(`${BASE[role]}/me/avatar`, { method: 'POST', auth: true, role, body });
   return profileFromAccount(accountOf(role, data), role);
 }
 
 export async function removeMyAvatar(role) {
-  const data = await request(`${BASE[role]}/me/avatar`, { method: 'DELETE', auth: true });
+  const data = await request(`${BASE[role]}/me/avatar`, { method: 'DELETE', auth: true, role });
   return profileFromAccount(accountOf(role, data), role);
 }
 
 // { currentPassword, newPassword }. A wrong current password rejects with field 'currentPassword'.
 export const changeMyPassword = (role, passwords) =>
-  request(`${BASE[role]}/me/password`, { method: 'PUT', auth: true, json: passwords });
+  request(`${BASE[role]}/me/password`, { method: 'PUT', auth: true, role, json: passwords });
 
 // Owner: { listings, slotsLeft, boarders, pendingReservations, reviewCount, rating }.
-export const getOwnerStats = async () => (await request('/owners/me/stats', { auth: true })).stats;
+export const getOwnerStats = async () => (await request('/owners/me/stats', { auth: true, role: 'owner' })).stats;

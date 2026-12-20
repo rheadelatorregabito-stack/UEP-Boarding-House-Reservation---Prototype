@@ -1,5 +1,5 @@
 import {
-  clearSession, getSession, onUnauthorized, request, setSession,
+  clearSession, getSession, onUnauthorized, request, setSession, watchSession,
 } from './client';
 
 const respond = (status, data) => {
@@ -75,4 +75,44 @@ describe('API address', () => {
     expect(resolveApiUrl('http://localhost:5000', page('https://abc123-3000.asse.devtunnels.ms/'))).toBe('');
     expect(resolveApiUrl('https://api.example.com', page('http://192.168.100.33:3000/'))).toBe('https://api.example.com');
   });
+});
+
+// What another tab does: it writes localStorage directly, then this tab receives a storage event.
+const otherTabSaves = (session) => {
+  localStorage.setItem('boardease:session', JSON.stringify(session));
+  window.dispatchEvent(new StorageEvent('storage', { key: 'boardease:session' }));
+};
+
+test('after another tab logs in, this tab does not send that token', async () => {
+  setSession({ role: 'boarder', token: 'd'.repeat(64) });
+  const onChange = jest.fn();
+  const stop = watchSession(onChange);
+  respond(200, { ok: true });
+
+  otherTabSaves({ role: 'boarder', token: 'e'.repeat(64) });
+  expect(onChange).toHaveBeenCalled();
+  await expect(request('/boarders/me/profile', { method: 'PUT', auth: true, json: {} })).rejects.toThrow('another tab');
+  expect(global.fetch).not.toHaveBeenCalled();
+  stop();
+});
+
+test('a late 401 or log-out in a stale tab keeps the other tab\'s newer session', async () => {
+  const old = 'f'.repeat(64);
+  const newer = { role: 'boarder', token: '1'.repeat(64) };
+  setSession({ role: 'owner', token: old });
+  otherTabSaves(newer);
+  respond(401, { error: 'Your session has expired. Please log in again.' });
+
+  await expect(request('/owners/me', { token: old })).rejects.toThrow('expired');
+  expect(getSession()).toEqual(newer);
+  clearSession();
+  expect(getSession()).toEqual(newer);
+  localStorage.clear();
+});
+
+test('a request for one account type is not sent with the other type\'s session', async () => {
+  setSession({ role: 'boarder', token: '2'.repeat(64) });
+  respond(200, { ok: true });
+  await expect(request('/owners/me/stats', { auth: true, role: 'owner' })).rejects.toThrow('different account type');
+  expect(global.fetch).not.toHaveBeenCalled();
 });
