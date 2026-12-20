@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import * as adminApi from '../../api/admin';
 import LoadingScreen from '../shared/LoadingScreen';
-import { BackIcon, HomeIcon, LockIcon, MailIcon, ShieldIcon, StarIcon } from '../BoarderHome/icons';
+import { HomeIcon, LockIcon, MailIcon, ShieldIcon, StarIcon } from '../BoarderHome/icons';
 import CredentialReview from './CredentialReview';
 import ListingsModeration from './ListingsModeration';
 import SystemStats from './SystemStats';
@@ -212,9 +212,6 @@ function AdminLogin({ notice, onSignedIn }) {
         <button type="submit" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnBlock}`} disabled={busy} aria-busy={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
-        <a href="/" className={styles.linkButton}>
-          <BackIcon size={16} /> Go to the Boardease site
-        </a>
       </form>
     </main>
   );

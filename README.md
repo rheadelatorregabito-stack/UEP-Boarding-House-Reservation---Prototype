@@ -324,9 +324,9 @@ npm test
 
 | Name | Role |
 |---|---|
-| Gabito, Rhea D. | Backend & Database |
-| Arce, Rowecker Brent | Frontend |
-| Espelimbergo, Jerica Mae | Frontend, UI/UX & Documentation |
+| Gabito, Rhea D. | **Backend & Database:** Express REST API, MySQL schema and seed data, authentication and sessions, slot-locked reservations, server auto-reply and admin verification APIs |
+| Arce, Rowecker Brent | **Frontend:** React screens, search and multi-filter drawer, listing feed, details and editor, messaging inbox and responsive layouts |
+| Espelimbergo, Jerica Mae | **Frontend, UI/UX & System Documentation:** interface layouts, visual design system, component styling, user flow refinement and documentation |
 
 - **Course / Section:** BSIT-3E
 - **University:** University of Eastern Philippines

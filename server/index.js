@@ -115,6 +115,14 @@ app.use('/api', messageRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
+// Serve the built React app (npm run build), so the whole site, including /admin, opens on this port.
+const path = require('path');
+const buildDir = path.join(__dirname, '..', 'build');
+if (require('fs').existsSync(path.join(buildDir, 'index.html'))) {
+  app.use(express.static(buildDir));
+  app.get('*', (req, res) => res.sendFile(path.join(buildDir, 'index.html')));
+}
+
 /* ---------- errors ---------- */
 
 // eslint-disable-next-line no-unused-vars
